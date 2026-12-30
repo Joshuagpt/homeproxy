@@ -304,7 +304,6 @@ jobs:
             echo "Prepared $arch"
           done < "$RUNNER_TEMP/upstream-assets.tsv"
 
-          cp "$RUNNER_TEMP/homeproxy-keys/private.pem" "$RUNNER_TEMP/private-key.pem"
           rm -f "$RUNNER_TEMP/homeproxy-keys/private.pem"
           find "$RUNNER_TEMP/feed" -mindepth 1 -maxdepth 1 -type d -print0 | while IFS= read -r -d '' dir; do
             mkdir -p "public/openwrt-25.12/$(basename "$dir")"
@@ -314,8 +313,6 @@ jobs:
             cd public
             find openwrt-25.12 -type f -name '*.apk' -print0 | sort -z | xargs -0 sha256sum > openwrt-25.12/SHA256SUMS
           )
-          rm -f "$RUNNER_TEMP/private-key.pem"
-
           cat > public/index.html <<'EOF'
           <!doctype html>
           <html lang="en"><meta charset="utf-8"><title>HomeProxy Extended APK feed</title>
