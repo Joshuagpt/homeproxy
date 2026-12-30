@@ -26,7 +26,15 @@ apk add luci-app-homeproxy-extended
 
 Keep the official OpenWrt repositories enabled; they provide system dependencies such as firewall4 and kernel modules.
 
-The package manager installs the matching `sing-box-extended` package automatically. The frontend package conflicts with and replaces the distribution's `luci-app-homeproxy`, because both frontends own the same LuCI and configuration paths.
+The package manager installs the matching `sing-box-extended` package automatically. This frontend uses a distinct package name and declares a conflict with the distribution's `luci-app-homeproxy`, because both frontends own the same LuCI and configuration paths.
+
+If the distribution's `luci-app-homeproxy` is already installed, remove that frontend first, then install this one. The existing `/etc/config/homeproxy` configuration is retained:
+
+```sh
+apk del luci-app-homeproxy
+apk add luci-app-homeproxy-extended
+```
+
 
 ## Supported architectures
 
