@@ -2,6 +2,11 @@ name: Check upstream sing-box-extended
 run-name: Check upstream sing-box-extended
 
 on:
+  push:
+    branches:
+      - homeproxy-extended
+    paths:
+      - '.github/workflows/check-upstream.yml'
   schedule:
     - cron: "17 3 * * 1"
   workflow_dispatch:
