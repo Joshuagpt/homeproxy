@@ -19,6 +19,46 @@ import {
 
 const ubus = connect();
 
+function getWebsocketTransportPath(node) {
+	let path = node.ws_path || '/';
+	let early_data = node.websocket_early_data || '';
+	let legacy = early_data.match(/^(\d+)&(.+)$/);
+
+	if (legacy) {
+		let path_parts = split(path, '?');
+		let query = (path_parts.length > 1) ? path_parts[1] : '';
+		let params = query ? split(query, '&') : [];
+
+		for (let param of split(legacy[2], '&')) {
+			let key = split(param, '=')[0];
+			let exists = false;
+
+			for (let item of params) {
+				if (split(item, '=')[0] === key) {
+					exists = true;
+					break;
+				}
+			}
+
+			if (!exists) {
+				push(params, param);
+				query = query ? query + '&' + param : param;
+			}
+		}
+
+		path = path_parts[0] + (query ? '?' + query : '');
+	}
+
+	return path;
+}
+
+function getWebsocketEarlyData(node) {
+	let value = node.websocket_early_data || '';
+	let legacy = value.match(/^(\d+)&(.+)$/);
+
+	return legacy ? legacy[1] : value;
+}
+
 /* const features = ubus.call('luci.homeproxy', 'singbox_get_features') || {}; */
 
 /* UCI config start */
@@ -313,12 +353,12 @@ function generate_outbound(node) {
 		transport: !isEmpty(node.transport) ? {
 			type: node.transport,
 			host: node.http_host || node.httpupgrade_host,
-			path: node.http_path || node.ws_path,
+			path: (node.transport === 'ws') ? getWebsocketTransportPath(node) : (node.http_path || node.ws_path),
 			headers: node.ws_host ? {
 				Host: node.ws_host
 			} : null,
 			method: node.http_method,
-			max_early_data: strToInt(node.websocket_early_data),
+			max_early_data: strToInt(getWebsocketEarlyData(node)),
 			early_data_header_name: node.websocket_early_data_header,
 			service_name: node.grpc_servicename,
 			idle_timeout: strToTime(node.http_idle_timeout),

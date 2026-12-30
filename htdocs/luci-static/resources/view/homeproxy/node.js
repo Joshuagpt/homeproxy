@@ -19,6 +19,32 @@ function allowInsecureConfirm(ev, _section_id, value) {
 		ev.target.firstElementChild.checked = null;
 }
 
+function parseWebsocketEarlyData(config) {
+	if (!config.ws_path)
+		return;
+
+	let path = config.ws_path.split('?');
+	if (path.length < 2)
+		return;
+
+	let query = path.slice(1).join('?').split('&');
+	let early_data = null;
+	query = query.filter((param) => {
+		let match = param.match(/^ed=(\d+)$/);
+		if (match && early_data === null) {
+			early_data = match[1];
+			return false;
+		}
+		return true;
+	});
+
+	if (early_data !== null) {
+		config.websocket_early_data_header = 'Sec-WebSocket-Protocol';
+		config.websocket_early_data = early_data;
+		config.ws_path = path[0] + (query.length ? '?' + query.join('&') : '');
+	}
+}
+
 function parseShareLink(uri, features) {
 	let config, url, params;
 
@@ -221,12 +247,7 @@ function parseShareLink(uri, features) {
 			case 'ws':
 				config.ws_host = params.get('host') ? decodeURIComponent(params.get('host')) : null;
 				config.ws_path = params.get('path') ? decodeURIComponent(params.get('path')) : null;
-				const early_data = config.ws_path?.match(/\?ed=(\d+)/);
-				if (early_data) {
-					config.websocket_early_data_header = 'Sec-WebSocket-Protocol';
-					config.websocket_early_data = early_data[1];
-					config.ws_path = config.ws_path.split('?ed=')[0];
-				}
+				parseWebsocketEarlyData(config);
 				break;
 			}
 
@@ -308,12 +329,7 @@ function parseShareLink(uri, features) {
 			case 'ws':
 				config.ws_host = params.get('host') ? decodeURIComponent(params.get('host')) : null;
 				config.ws_path = params.get('path') ? decodeURIComponent(params.get('path')) : null;
-				const early_data = config.ws_path?.match(/\?ed=(\d+)/);
-				if (early_data) {
-					config.websocket_early_data_header = 'Sec-WebSocket-Protocol';
-					config.websocket_early_data = early_data[1];
-					config.ws_path = config.ws_path.split('?ed=')[0];
-				}
+				parseWebsocketEarlyData(config);
 				break;
 			}
 
@@ -371,12 +387,7 @@ function parseShareLink(uri, features) {
 			case 'ws':
 				config.ws_host = uri.host;
 				config.ws_path = uri.path;
-				const early_data = config.ws_path?.match(/\?ed=(\d+)/);
-				if (early_data) {
-					config.websocket_early_data_header = 'Sec-WebSocket-Protocol';
-					config.websocket_early_data = early_data[1];
-					config.ws_path = config.ws_path.split('?ed=')[0];
-				}
+				parseWebsocketEarlyData(config);
 				break;
 			}
 
