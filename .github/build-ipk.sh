@@ -121,7 +121,7 @@ EOF
 		--script "post-install:$TEMP_DIR/post-install" \
 		--script "post-upgrade:$TEMP_DIR/post-upgrade" \
 		--script "pre-deinstall:$TEMP_DIR/pre-deinstall" \
-		--info "depends:libc sing-box-extended firewall4 kmod-nft-tproxy ucode-mod-digest" \
+		--info "depends:libc sing-box-extended firewall4 kmod-nft-tproxy ucode-mod-digest !luci-app-homeproxy" \
 		--files "$TEMP_PKG_DIR" \
 		--output "$TEMP_DIR/${PKG_NAME}_${PKG_VERSION}.apk"
 
