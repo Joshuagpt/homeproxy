@@ -112,7 +112,12 @@ jobs:
           test -n "$FRONTEND_APK"
           echo "FRONTEND_APK=$FRONTEND_APK" >> "$GITHUB_ENV"
           popd
-          apk adbdump ".github/$FRONTEND_APK"
+          META="$(apk adbdump ".github/$FRONTEND_APK")"
+          printf '%s\n' "$META"
+          grep -Fq 'name: luci-app-homeproxy-extended' <<< "$META"
+          grep -Fq 'sing-box-extended' <<< "$META"
+          grep -Fq '!luci-app-homeproxy' <<< "$META"
+          grep -Fq 'replaces:' <<< "$META"
 
       - name: Upload frontend build artifact
         if: github.event_name != 'release' && inputs.publish_feed != true
@@ -142,6 +147,7 @@ jobs:
           printf '%s\n' "$APK_SIGN_KEY" > "$RUNNER_TEMP/homeproxy-keys/private.pem"
           chmod 600 "$RUNNER_TEMP/homeproxy-keys/private.pem"
           openssl pkey -in "$RUNNER_TEMP/homeproxy-keys/private.pem" -pubout -out public-key.pem
+          cp public-key.pem "$RUNNER_TEMP/homeproxy-keys/public.pem"
           openssl pkey -in "$RUNNER_TEMP/homeproxy-keys/private.pem" -check -noout
 
           mkdir -p public/openwrt-25.12
@@ -223,6 +229,9 @@ jobs:
                 --output packages.adb \
                 ./*.apk
               test "$(head -c 4 packages.adb)" = "ADBd"
+              apk --keys-dir "$RUNNER_TEMP/homeproxy-keys" verify packages.adb
+              apk adbdump packages.adb | grep -Fq 'name: sing-box-extended'
+              apk adbdump packages.adb | grep -Fq 'name: luci-app-homeproxy-extended'
             )
             echo "Prepared $arch"
           done < "$RUNNER_TEMP/upstream-assets.tsv"
