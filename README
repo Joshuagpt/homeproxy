@@ -1,70 +1,94 @@
 # HomeProxy Extended
 
-HomeProxy Extended is a maintained LuCI frontend for sing-box-extended.
+HomeProxy Extended 是面向 sing-box-extended 的 OpenWrt LuCI 图形管理界面。本仓库主要维护前端、配置生成、RPC 接口及简体中文翻译；sing-box-extended 内核由上游项目独立维护。
 
-- LuCI interface, configuration generation, RPC integration and Simplified Chinese translation are maintained in this repository.
-- The sing-box-extended core is downloaded from the upstream `shtorm-7/sing-box-extended` release. It is not rebuilt or forked here.
-- The OpenWrt 25.12 feed contains one `all/noarch` frontend package and the upstream kernel package for each architecture published by upstream.
-- The frontend package is named `luci-app-homeproxy-extended` to avoid colliding with the distribution's `luci-app-homeproxy`.
+## 项目说明
 
-## Install on OpenWrt 25.12
+- **前端与界面：** 本仓库负责 LuCI 页面、节点与服务器配置、配置文件生成、RPC 适配及简体中文翻译。
+- **核心程序：** 使用上游项目 [shtorm-7/sing-box-extended](https://github.com/shtorm-7/sing-box-extended) 发布的内核，不在本仓库重新编译或维护内核分支。
+- **软件包：** 前端软件包名称为 `luci-app-homeproxy-extended`，内核软件包名称为 `sing-box-extended`。
+- **软件源：** 面向 OpenWrt 25.12（APK），前端使用 `all/noarch` 架构；内核按上游 Release 提供的设备架构分别发布。
+- **兼容性：** 前端与原版 `luci-app-homeproxy` 使用部分相同的 LuCI 页面及配置路径，因此不能与原版前端同时安装。
 
-First install the repository signing key, then add the architecture-specific APK index:
+## 在 OpenWrt 25.12 上安装
+
+请先安装软件源公钥，再添加与设备架构对应的软件包索引：
 
 ```sh
 mkdir -p /etc/apk/keys /etc/apk/repositories.d
-wget -O /etc/apk/keys/homeproxy-extended-repo.pem \
+wget -O /etc/apk/keys/homeproxy-extended-repo.pem \\
   https://joshuagpt.github.io/homeproxy/openwrt-25.12/public-key.pem
 
 ARCH="$(apk --print-arch)"
-echo "https://joshuagpt.github.io/homeproxy/openwrt-25.12/$ARCH/packages.adb" \
+echo "https://joshuagpt.github.io/homeproxy/openwrt-25.12/$ARCH/packages.adb" \\
   > /etc/apk/repositories.d/homeproxy-extended.list
 
 apk update
 apk add luci-app-homeproxy-extended
 ```
 
-Keep the official OpenWrt repositories enabled; they provide system dependencies such as firewall4 and kernel modules.
+请保留 OpenWrt 官方软件源。系统依赖（例如 firewall4 和内核模块）由官方软件源提供。
 
-The package manager installs the matching `sing-box-extended` package automatically. This frontend uses a distinct package name and declares a conflict with the distribution's `luci-app-homeproxy`, because both frontends own the same LuCI and configuration paths.
+安装前端时，APK 包管理器会根据设备架构自动选择匹配的 `sing-box-extended` 内核包。
 
-If the distribution's `luci-app-homeproxy` is already installed, remove that frontend first, then install this one. The existing `/etc/config/homeproxy` configuration is retained:
+### 从原版 HomeProxy 迁移
+
+原版 `luci-app-homeproxy` 与本项目的前端共用部分文件和配置路径，迁移前应先卸载原版前端。如果之前单独安装过普通版 `sing-box`，也应先卸载，避免与 `sing-box-extended` 的文件或虚拟依赖发生冲突。
 
 ```sh
+# 如有需要，请先备份配置
+cp -a /etc/config/homeproxy /root/homeproxy-config.backup
+
 if apk info -e luci-app-homeproxy >/dev/null 2>&1; then
   apk del luci-app-homeproxy
 fi
+
 if apk info -e sing-box >/dev/null 2>&1; then
   apk del sing-box
 fi
+
+apk update
 apk add luci-app-homeproxy-extended
 ```
 
+卸载前端时，通常会保留 `/etc/config/homeproxy` 配置文件；仍建议迁移前自行备份。
 
-## Supported architectures
+## 支持的设备架构
 
-The architecture list is generated from the selected upstream sing-box-extended release assets. Unsupported architectures are not published with an empty or fabricated package index.
+软件源架构目录根据所选上游 sing-box-extended Release 中实际提供的 OpenWrt APK 资产自动生成。只有上游确实提供对应架构内核包时，才会发布该架构的软件包索引，不会为缺少内核包的架构生成空索引或虚构软件包。
 
-## One-time repository setup
+## 仓库首次配置
 
-1. In **Settings → Pages**, set the deployment source to **GitHub Actions**.
-2. Generate an unencrypted P-256 signing key locally:
+首次发布签名软件源前，需要完成以下设置：
 
-   ```sh
-   openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out homeproxy-repo-key.pem
-   ```
+1. 打开 GitHub 仓库 **Settings → Pages**，将 **Build and deployment → Source** 设置为 **GitHub Actions**。
+2. 在本地生成未加密的 P-256 签名密钥。Windows 用户可使用已安装 OpenSSL 的环境；也可以使用支持 Web Crypto API 的 Edge 浏览器控制台生成密钥对。
+3. 打开 **Settings → Secrets and variables → Actions**，创建 Repository secret：
+   - 名称：`APK_SIGN_KEY`
+   - 值：完整的私钥 PEM 文件内容。
+4. 将私钥妥善保存在本地安全位置并做好备份。**严禁将私钥提交到 Git 仓库或公开分享。**
 
-3. In **Settings → Secrets and variables → Actions**, create the repository secret named `APK_SIGN_KEY` and paste the complete contents of `homeproxy-repo-key.pem`.
-4. Keep the private key in a secure backup. Never commit or upload it. The workflow derives and publishes the matching public key automatically.
+工作流会使用该私钥签名 APK 软件包索引，并自动导出对应公钥。公钥会随软件源发布到：
 
-The first feed deployment is performed by publishing a GitHub Release or manually running the workflow with `publish_feed` enabled.
+`openwrt-25.12/public-key.pem`
 
-## Signing
+首次部署软件源，可发布 GitHub Release，或在 Actions 中手动运行工作流并启用 `publish_feed`。
 
-The repository index is signed with the private key stored only in the GitHub Actions secret `APK_SIGN_KEY`. The corresponding public key is published as `openwrt-25.12/public-key.pem`. Never commit the private key to this repository.
+## 软件源签名
 
-## Release process
+每个设备架构目录均包含经过签名的 `packages.adb` 索引。签名私钥只存放在 GitHub Actions Secret `APK_SIGN_KEY` 中；客户端使用公开发布的公钥验证索引。请妥善保管私钥，密钥丢失或更换后，需要同步更新客户端信任的公钥。
 
-A published GitHub Release builds the frontend, downloads the pinned upstream release, verifies each upstream asset against its GitHub SHA256 digest, creates one signed `packages.adb` index per supported architecture, and deploys the feed to GitHub Pages.
+## 发布与上游版本管理
 
-The upstream tag is deliberately pinned in the workflow. Update it only after configuration compatibility checks pass.
+发布工作流会构建 HomeProxy Extended 前端，从固定版本的上游 sing-box-extended Release 下载各架构 APK，并依据 GitHub Release 提供的 SHA256 摘要逐一校验。随后，工作流为各架构生成并签名 `packages.adb` 索引，最后部署到 GitHub Pages。
+
+上游内核版本在工作流中固定。只有完成配置格式兼容性检查和构建验证后，才应更新该版本。内核版本、架构包及其发布由上游项目维护；本仓库负责前端与内核之间的适配和兼容性验证。
+
+## 当前支持范围
+
+- OpenWrt 25.12
+- APK 软件包管理器
+- sing-box-extended 上游提供的 OpenWrt 架构
+- XHTTP 等功能以当前固定的上游内核版本及前端实现为准
+
+旧版 OpenWrt（使用 opkg/IPK 的版本）暂不属于当前软件源发布范围。
