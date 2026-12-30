@@ -305,7 +305,8 @@ function parseShareLink(uri, features) {
 				tls_reality_short_id: params.get('sid'),
 				tls_utls: features.with_utls ? params.get('fp') : null,
 				vless_flow: ['tls', 'reality'].includes(params.get('security')) ? params.get('flow') : null,
-				xhttp_mode: (params.get('type') === 'xhttp') ? (params.get('mode') || 'stream-up') : null
+				xhttp_mode: (params.get('type') === 'xhttp') ? (params.get('mode') || 'stream-up') : null,
+				xhttp_extra: (params.get('type') === 'xhttp') ? params.get('extra') : null
 			};
 			switch (params.get('type')) {
 			case 'grpc':
@@ -896,6 +897,12 @@ function renderNodeSettings(section, data, features, main_node, routing_mode) {
 
 	o = s.option(form.Value, 'xhttp_padding_bytes', _('X-Padding Bytes'));
 	o.placeholder = '100-1000';
+	o.depends('transport', 'xhttp');
+	o.modalonly = true;
+
+	o = s.option(form.TextValue, 'xhttp_extra', _('Advanced XHTTP options (JSON)'),
+		_('Optional sing-box-extended XHTTP transport fields as a JSON object. Imported VLESS XHTTP links may provide these through the extra parameter. Values here override the corresponding basic fields.'));
+	o.rows = 8;
 	o.depends('transport', 'xhttp');
 	o.modalonly = true;
 	/* XHTTP config end */
