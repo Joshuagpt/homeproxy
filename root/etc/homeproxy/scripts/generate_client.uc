@@ -459,6 +459,8 @@ const http_seen = {};
 function http_client_for(detour) {
 	if (isEmpty(detour))
 		detour = (routing_mode === 'custom') ? (get_outbound(default_outbound) || 'direct-out') : 'direct-out';
+	if (detour === 'block-out')
+		detour = 'direct-out';
 
 	const tag = 'hp-' + detour;
 	if (http_seen[detour])
