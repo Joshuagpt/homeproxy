@@ -404,6 +404,7 @@ return view.extend({
 		o.value('httpupgrade', _('HTTPUpgrade'));
 		o.value('quic', _('QUIC'));
 		o.value('ws', _('WebSocket'));
+		o.value('xhttp', 'XHTTP');
 		o.depends('type', 'trojan');
 		o.depends('type', 'vless');
 		o.depends('type', 'vmess');
@@ -442,11 +443,13 @@ return view.extend({
 		o = s.option(form.Value, 'httpupgrade_host', _('Host'));
 		o.datatype = 'hostname';
 		o.depends('transport', 'httpupgrade');
+		o.depends('transport', 'xhttp');
 		o.modalonly = true;
 
 		o = s.option(form.Value, 'http_path', _('Path'));
 		o.depends('transport', 'http');
 		o.depends('transport', 'httpupgrade');
+		o.depends('transport', 'xhttp');
 		o.modalonly = true;
 
 		o = s.option(form.Value, 'http_method', _('Method'));
@@ -468,6 +471,21 @@ return view.extend({
 			o.modalonly = true;
 		}
 		/* HTTP config end */
+
+		/* XHTTP config start */
+		o = s.option(form.ListValue, 'xhttp_mode', _('Mode'));
+		o.value('stream-up', 'stream-up');
+		o.value('packet-up', 'packet-up');
+		o.value('stream-one', 'stream-one');
+		o.default = 'stream-up';
+		o.depends('transport', 'xhttp');
+		o.modalonly = true;
+
+		o = s.option(form.Value, 'xhttp_padding_bytes', _('X-Padding Bytes'));
+		o.placeholder = '100-1000';
+		o.depends('transport', 'xhttp');
+		o.modalonly = true;
+		/* XHTTP config end */
 
 		/* WebSocket config start */
 		o = s.option(form.Value, 'ws_host', _('Host'));
