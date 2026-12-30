@@ -108,9 +108,10 @@ jobs:
           set -euo pipefail
           pushd .github
           fakeroot bash build-ipk.sh apk "${{ github.event_name }}"
-          echo "FRONTEND_APK=$(find . -maxdepth 1 -name 'luci-app-homeproxy-extended_*.apk' -print -quit)" >> "$GITHUB_ENV"
-          popd
+          FRONTEND_APK="$(find . -maxdepth 1 -name 'luci-app-homeproxy-extended_*.apk' -print -quit)"
           test -n "$FRONTEND_APK"
+          echo "FRONTEND_APK=$FRONTEND_APK" >> "$GITHUB_ENV"
+          popd
           apk adbdump ".github/$FRONTEND_APK"
 
       - name: Upload frontend build artifact
