@@ -457,7 +457,7 @@ jobs:
           path: public
 
   deploy:
-    if: github.event_name == 'release' || inputs.publish_feed == true
+    if: always() && (github.event_name == 'release' || inputs.publish_feed == true)
     needs: build
     runs-on: ubuntu-latest
     environment:
