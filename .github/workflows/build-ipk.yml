@@ -1,1 +1,98 @@
-PLACEHOLDER
+name: Build HomeProxy Extended and publish APK feed
+run-name: Validate HomeProxy Extended (${{ inputs.upstream_ref || github.event_name }})
+
+on:
+  workflow_dispatch:
+    inputs:
+      upstream_ref:
+        description: "Pinned sing-box-extended upstream release tag"
+        required: true
+        default: "v1.14.10-extended-2.7.6"
+        type: string
+      publish_feed:
+        description: "Publish the signed OpenWrt 25.12 feed to GitHub Pages"
+        required: true
+        default: false
+        type: boolean
+
+  schedule:
+    - cron: "17 3 * * 1"
+
+  push:
+    branches:
+      - master
+      - dev
+      - homeproxy-extended
+    paths:
+      - 'htdocs/**'
+      - 'po/**'
+      - 'root/**'
+      - 'Makefile'
+      # Intentionally omit .github/** and README.md so CI/docs-only
+      # commits do not trigger a full APK validation build.
+
+  pull_request:
+    branches:
+      - master
+      - dev
+      - homeproxy-extended
+    paths:
+      - 'htdocs/**'
+      - 'po/**'
+      - 'root/**'
+      - 'Makefile'
+
+  release:
+    types:
+      - published
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: homeproxy-feed-${{ github.ref }}
+  # Cancel superseded runs on the same ref (dev churn); release/manual still complete.
+  cancel-in-progress: true
+
+jobs:
+  check-upstream:
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    outputs:
+      upstream_ref: ${{ steps.compare.outputs.upstream_ref }}
+      needs_build: ${{ steps.compare.outputs.needs_build }}
+    steps:
+      - name: Compare latest upstream release with pinned version
+        id: compare
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEFAULT_BRANCH: homeproxy-extended
+        run: |
+          set -euo pipefail
+
+          LATEST_TAG="$(gh api repos/shtorm-7/sing-box-extended/releases/latest --jq .tag_name)"
+          if [ -z "$LATEST_TAG" ]; then
+            echo "::error::Could not determine the latest upstream release tag."
+            exit 1
+          fi
+
+          gh api "repos/$GITHUB_REPOSITORY/contents/.github/workflows/build-ipk.yml?ref=$DEFAULT_BRANCH" \
+            --jq .content | base64 --decode > "$RUNNER_TEMP/build-ipk.yml"
+          PINNED_TAG="$(awk -F '\"' '/^[[:space:]]*default:/ { print $2; exit }' "$RUNNER_TEMP/build-ipk.yml")"
+          if [ -z "$PINNED_TAG" ]; then
+            echo "::error::Could not read the pinned upstream version."
+            exit 1
+          fi
+
+          echo "Latest upstream release: $LATEST_TAG"
+          echo "Currently pinned release: $PINNED_TAG"
+          echo "upstream_ref=$LATEST_TAG" >> "$GITHUB_OUTPUT"
+          if [ "$LATEST_TAG" = "$PINNED_TAG" ]; then
+            echo "needs_build=false" >> "$GITHUB_OUTPUT"
+            echo "No new upstream release. Skipping the build."
+          else
+            echo "needs_build=true" >> "$GITHUB_OUTPUT"
+            echo "New upstream release detected. Starting validation-only build."
+          fi
