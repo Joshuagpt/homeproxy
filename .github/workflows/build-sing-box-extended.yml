@@ -77,9 +77,17 @@ jobs:
           go build -v -trimpath -o dist/sing-box -tags "$TAGS" \
             -ldflags "-X 'github.com/sagernet/sing-box/constant.Version=${{ steps.upstream.outputs.version }}' $LDFLAGS_SHARED -s -w -buildid=" \
             ./cmd/sing-box
-          ./dist/sing-box version
-          ./dist/sing-box check -c examples/xhttp/client.json
-          ./dist/sing-box check -c examples/xhttp/server.json
+          # The target binary is ARM64 and cannot execute on the x86_64 GitHub runner.
+          file dist/sing-box
+          readelf -h dist/sing-box | grep -q 'Machine:.*AArch64'
+
+          # Build a temporary native binary only for config validation on the runner.
+          GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -v -trimpath -o dist/sing-box-host -tags "$TAGS" \
+            -ldflags "-X 'github.com/sagernet/sing-box/constant.Version=${{ steps.upstream.outputs.version }}' $LDFLAGS_SHARED -s -w -buildid=" \
+            ./cmd/sing-box
+          ./dist/sing-box-host version
+          ./dist/sing-box-host check -c examples/xhttp/client.json
+          ./dist/sing-box-host check -c examples/xhttp/server.json
 
       - name: Install apk-tools
         shell: bash
