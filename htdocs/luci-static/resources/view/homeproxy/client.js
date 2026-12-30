@@ -38,6 +38,13 @@ const callWriteDomainList = rpc.declare({
 	expect: { '': {} }
 });
 
+const callOutboundDelay = rpc.declare({
+	object: 'luci.homeproxy',
+	method: 'outbound_delay',
+	params: ['tag'],
+	expect: { '': {} }
+});
+
 function getServiceStatus() {
 	return L.resolveDefault(callServiceList('homeproxy'), {}).then((res) => {
 		let isRunning = false;
@@ -136,6 +143,66 @@ return view.extend({
 		o.depends('main_node', 'urltest');
 		o.depends('main_node', 'fallback');
 		o.rmempty = false;
+		o.renderWidget = function(section_id, option_index, cfgvalue) {
+			const widget = hp.CBIStaticList.prototype.renderWidget.apply(this, arguments);
+			const updateDelayLabels = (results) => {
+				widget.querySelectorAll('.item').forEach((item) => {
+					const input = item.querySelector('input[type="hidden"]');
+					const label = item.querySelector('span');
+					if (!input || !label)
+						return;
+					item.title = label.textContent;
+					label.style.flex = '1 1 auto';
+					label.style.minWidth = '0';
+					label.style.overflow = 'hidden';
+					label.style.textOverflow = 'ellipsis';
+					label.style.whiteSpace = 'nowrap';
+					item.style.display = 'flex';
+					item.style.alignItems = 'center';
+					let badge = item.querySelector('.homeproxy-node-delay');
+					if (!badge) {
+						badge = E('span', { 'class': 'homeproxy-node-delay' }, _('Not tested'));
+						badge.style.flex = '0 0 5.5em';
+						badge.style.textAlign = 'right';
+						badge.style.marginRight = '1.8em';
+						badge.style.fontVariantNumeric = 'tabular-nums';
+						item.insertBefore(badge, input);
+					}
+					const result = results?.[input.value];
+					badge.textContent = result == null ? _('Not tested') : (result < 0 ? _('Timeout') : result + ' ms');
+					badge.style.color = result == null ? 'inherit' : (result < 0 ? 'var(--error-color, #d9534f)' : 'var(--success-color, #2e8b57)');
+				});
+			};
+			let lastTest = 0, inFlight = false;
+			poll.add(() => {
+				const strategy = uci.get('homeproxy', 'config', 'main_node');
+				const running = getServiceStatus();
+				return Promise.resolve(running).then((isRunning) => {
+					if (!isRunning || !['urltest', 'fallback'].includes(strategy)) {
+						updateDelayLabels(null);
+						return;
+					}
+					const now = Date.now();
+					const interval = Math.max(10, parseInt(uci.get('homeproxy', 'config', 'main_urltest_interval') || '180', 10)) * 1000;
+					if (inFlight || now - lastTest < interval)
+						return;
+					const tags = Array.from(widget.querySelectorAll('.item input[type="hidden"]')).map((input) => input.value);
+					if (!tags.length)
+						return;
+					inFlight = true;
+					lastTest = now;
+					return Promise.all(tags.map((tag) => callOutboundDelay('cfg-' + tag + '-out').then((res) => [tag, Number.isInteger(res.delay) ? res.delay : -1]).catch(() => [tag, -1])))
+					.then((values) => {
+						const results = {};
+						values.forEach(([tag, delay]) => results[tag] = delay);
+						updateDelayLabels(results);
+					})
+					.finally(() => inFlight = false);
+				});
+			});
+			updateDelayLabels(null);
+			return widget;
+		};
 
 		o = s.taboption('routing', form.Value, 'main_urltest_interval', _('Test interval'),
 			_('The test interval in seconds.'));
