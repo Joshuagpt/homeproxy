@@ -16,11 +16,11 @@ HomeProxy Extended 是面向 sing-box-extended 的 OpenWrt LuCI 图形管理界�
 
 ```sh
 mkdir -p /etc/apk/keys /etc/apk/repositories.d
-wget -O /etc/apk/keys/homeproxy-extended-repo.pem \\
+wget -O /etc/apk/keys/homeproxy-extended-repo.pem \
   https://joshuagpt.github.io/homeproxy/openwrt-25.12/public-key.pem
 
 ARCH="$(apk --print-arch)"
-echo "https://joshuagpt.github.io/homeproxy/openwrt-25.12/$ARCH/packages.adb" \\
+echo "https://joshuagpt.github.io/homeproxy/openwrt-25.12/$ARCH/packages.adb" \
   > /etc/apk/repositories.d/homeproxy-extended.list
 
 apk update
