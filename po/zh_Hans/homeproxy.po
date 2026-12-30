@@ -3109,6 +3109,9 @@ msgstr "X-Padding 字节数"
 msgid "XHTTP transport requires sing-box-extended."
 msgstr "XHTTP 传输需要使用 sing-box-extended 内核。"
 
+msgid "Automatic Test (URLTest)"
+msgstr "自动测速（URLTest）"
+
 msgid "Fallback"
 msgstr "故障转移（Fallback）"
 
