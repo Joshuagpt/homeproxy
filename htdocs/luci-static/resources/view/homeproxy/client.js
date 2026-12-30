@@ -128,7 +128,7 @@ return view.extend({
 
 		o = s.taboption('routing', form.ListValue, 'main_node', _('Main node'));
 		o.value('nil', _('Disable'));
-		o.value('urltest', _('URLTest'));
+		o.value('urltest', _('Automatic Test (URLTest)'));
 		if (features.version?.includes('-extended-'))
 			o.value('fallback', _('Fallback'));
 		for (let i in proxy_nodes)
@@ -137,7 +137,7 @@ return view.extend({
 		o.depends({'routing_mode': 'custom', '!reverse': true});
 		o.rmempty = false;
 
-		o = s.taboption('routing', hp.CBIStaticList, 'main_urltest_nodes', _('Node list (formerly URLTest nodes)'),
+		o = s.taboption('routing', hp.CBIStaticList, 'main_urltest_nodes', _('Node list'),
 			_('Ordered list of nodes used by URLTest or Fallback.'));
 		for (let i in proxy_nodes)
 			o.value(i, proxy_nodes[i]);
