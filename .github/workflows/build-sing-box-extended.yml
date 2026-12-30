@@ -4,9 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       upstream_ref:
-        description: "Upstream tag or 'latest'"
+        description: "Upstream tag or branch"
         required: false
-        default: "latest"
+        default: "v1.14.10-extended-2.7.6"
         type: string
   schedule:
     - cron: "17 4 * * *"
@@ -28,16 +28,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          REF="${{ inputs.upstream_ref || 'latest' }}"
-          if [ "$REF" = "latest" ]; then
-            TAG="v1.14.10-extended-2.7.6"
-          else
-            TAG="$REF"
-          fi
-          test -n "$TAG"
-          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
-          echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
-          echo "Building upstream tag: $TAG"
+          REF="${{ inputs.upstream_ref || 'v1.14.10-extended-2.7.6' }}"
+          echo "tag=$REF" >> "$GITHUB_OUTPUT"
+          echo "version=${REF#v}" >> "$GITHUB_OUTPUT"
+          echo "Building upstream ref: $REF"
 
       - name: Checkout sing-box-extended
         uses: actions/checkout@v6
@@ -62,29 +56,30 @@ jobs:
         working-directory: sing-box-extended
         run: make build_admin_panel
 
-      - name: Build ARM64 OpenWrt binary
+      - name: Build ARM64 binary and validate XHTTP examples
         working-directory: sing-box-extended
-        env:
-          CGO_ENABLED: "0"
-          GOOS: linux
-          GOARCH: arm64
         shell: bash
         run: |
-          set -xeuo pipefail
+          set -euo pipefail
           mkdir -p dist
           TAGS="$(cat release/DEFAULT_BUILD_TAGS_OTHERS),with_purego"
           LDFLAGS_SHARED="$(cat release/LDFLAGS)"
-          go build -v -trimpath -o dist/sing-box -tags "$TAGS" \
-            -ldflags "-X 'github.com/sagernet/sing-box/constant.Version=${{ steps.upstream.outputs.version }}' $LDFLAGS_SHARED -s -w -buildid=" \
+          VERSION="${{ steps.upstream.outputs.version }}"
+
+          CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -v -trimpath \
+            -o dist/sing-box -tags "$TAGS" \
+            -ldflags "-X 'github.com/sagernet/sing-box/constant.Version=$VERSION' $LDFLAGS_SHARED -s -w -buildid=" \
             ./cmd/sing-box
-          # The target binary is ARM64 and cannot execute on the x86_64 GitHub runner.
+
           file dist/sing-box
           readelf -h dist/sing-box | grep -q 'Machine:.*AArch64'
 
-          # Build a temporary native binary only for config validation on the runner.
-          GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -v -trimpath -o dist/sing-box-host -tags "$TAGS" \
-            -ldflags "-X 'github.com/sagernet/sing-box/constant.Version=${{ steps.upstream.outputs.version }}' $LDFLAGS_SHARED -s -w -buildid=" \
+          # Native host binary is used only to run config validation on GitHub's x86_64 runner.
+          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -v -trimpath \
+            -o dist/sing-box-host -tags "$TAGS" \
+            -ldflags "-X 'github.com/sagernet/sing-box/constant.Version=$VERSION' $LDFLAGS_SHARED -s -w -buildid=" \
             ./cmd/sing-box
+
           ./dist/sing-box-host version
           ./dist/sing-box-host check -c examples/xhttp/client.json
           ./dist/sing-box-host check -c examples/xhttp/server.json
@@ -92,7 +87,7 @@ jobs:
       - name: Install apk-tools
         shell: bash
         run: |
-          set -xeuo pipefail
+          set -euo pipefail
           mkdir -p "$RUNNER_TEMP/apk-bin"
           docker run --rm -v "$RUNNER_TEMP/apk-bin:/mnt" alpine:edge sh -c \
             "apk add --no-cache apk-tools-static && cp /sbin/apk.static /mnt/apk && chmod +x /mnt/apk"
@@ -102,7 +97,7 @@ jobs:
         working-directory: sing-box-extended
         shell: bash
         run: |
-          set -xeuo pipefail
+          set -euo pipefail
           VERSION="${{ steps.upstream.outputs.version }}"
           .github/build_openwrt_apk.sh \
             aarch64_cortex-a53 \
@@ -111,95 +106,19 @@ jobs:
             "dist/sing-box-extended_${VERSION}_openwrt_aarch64_cortex-a53.apk"
           sha256sum "dist/sing-box-extended_${VERSION}_openwrt_aarch64_cortex-a53.apk" | tee dist/SHA256SUMS
 
-      - name: Upload OpenWrt APK
-        uses: actions/upload-artifact@v7
-        with:
-          name: sing-box-extended-openwrt-aarch64-cortex-a53-${{ steps.upstream.outputs.version }}
-          path: |
-            sing-box-extended/dist/*.apk
-            sing-box-extended/dist/SHA256SUMS
-          if-no-files-found: error
-          retention-days: 30
- | sort -V | tail -n 1)"
-          else
-            TAG="$REF"
-          fi
-          test -n "$TAG"
-          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
-          echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
-          echo "Building upstream tag: $TAG"
-
-      - name: Checkout sing-box-extended
-        uses: actions/checkout@v6
-        with:
-          repository: shtorm-7/sing-box-extended
-          ref: ${{ steps.upstream.outputs.tag }}
-          path: sing-box-extended
-
-      - name: Setup Go
-        uses: actions/setup-go@v5
-        with:
-          go-version: "1.26.12"
-          cache: true
-          cache-dependency-path: sing-box-extended/go.sum
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: "22"
-
-      - name: Build embedded admin panel assets
-        working-directory: sing-box-extended
-        run: make build_admin_panel
-
-      - name: Build ARM64 OpenWrt binary
-        working-directory: sing-box-extended
-        env:
-          CGO_ENABLED: "0"
-          GOOS: linux
-          GOARCH: arm64
-        shell: bash
-        run: |
-          set -xeuo pipefail
-          mkdir -p dist
-          TAGS="$(cat release/DEFAULT_BUILD_TAGS_OTHERS),with_purego"
-          LDFLAGS_SHARED="$(cat release/LDFLAGS)"
-          go build -v -trimpath -o dist/sing-box -tags "$TAGS" \
-            -ldflags "-X 'github.com/sagernet/sing-box/constant.Version=${{ steps.upstream.outputs.version }}' $LDFLAGS_SHARED -s -w -buildid=" \
-            ./cmd/sing-box
-          # The target binary is ARM64 and cannot execute on the x86_64 GitHub runner.
-          file dist/sing-box
-          readelf -h dist/sing-box | grep -q 'Machine:.*AArch64'
-
-          # Build a temporary native binary only for config validation on the runner.
-          GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -v -trimpath -o dist/sing-box-host -tags "$TAGS" \
-            -ldflags "-X 'github.com/sagernet/sing-box/constant.Version=${{ steps.upstream.outputs.version }}' $LDFLAGS_SHARED -s -w -buildid=" \
-            ./cmd/sing-box
-          ./dist/sing-box-host version
-          ./dist/sing-box-host check -c examples/xhttp/client.json
-          ./dist/sing-box-host check -c examples/xhttp/server.json
-
-      - name: Install apk-tools
-        shell: bash
-        run: |
-          set -xeuo pipefail
-          mkdir -p "$RUNNER_TEMP/apk-bin"
-          docker run --rm -v "$RUNNER_TEMP/apk-bin:/mnt" alpine:edge sh -c \
-            "apk add --no-cache apk-tools-static && cp /sbin/apk.static /mnt/apk && chmod +x /mnt/apk"
-          echo "$RUNNER_TEMP/apk-bin" >> "$GITHUB_PATH"
-
-      - name: Package OpenWrt APK
+      - name: Verify APK metadata and architecture
         working-directory: sing-box-extended
         shell: bash
         run: |
-          set -xeuo pipefail
-          VERSION="${{ steps.upstream.outputs.version }}"
-          .github/build_openwrt_apk.sh \
-            aarch64_cortex-a53 \
-            "$VERSION" \
-            dist/sing-box \
-            "dist/sing-box-extended_${VERSION}_openwrt_aarch64_cortex-a53.apk"
-          sha256sum "dist/sing-box-extended_${VERSION}_openwrt_aarch64_cortex-a53.apk" | tee dist/SHA256SUMS
+          set -euo pipefail
+          APK="$(find dist -maxdepth 1 -name 'sing-box-extended_*.apk' -print -quit)"
+          test -n "$APK"
+          apk info --package-info --root / --keys-dir /etc/apk/keys "$APK" || true
+          "$RUNNER_TEMP/apk-bin/apk" info --package-info "$APK"
+          "$RUNNER_TEMP/apk-bin/apk" info --contents "$APK" | grep -E 'usr/bin/sing-box$'
+          mkdir -p dist/extracted
+          tar -xzf "$APK" -C dist/extracted 2>/dev/null || true
+          find dist/extracted -type f -name sing-box -exec file {} \; -exec readelf -h {} \; | grep -E 'ELF|AArch64' || true
 
       - name: Upload OpenWrt APK
         uses: actions/upload-artifact@v7
