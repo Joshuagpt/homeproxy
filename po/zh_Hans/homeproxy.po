@@ -3120,6 +3120,3 @@ msgstr "超时"
 
 msgid "The test interval in seconds. For Fallback, it controls how long a failed node is skipped."
 msgstr "测试间隔时间（单位：秒）。Fallback 模式下，此参数用于设置故障节点被暂时跳过的时长。"
-
-msgid "Ordered list of nodes used by URLTest or Fallback."
-msgstr "供 URLTest 或 Fallback 使用的有序节点列表。"
