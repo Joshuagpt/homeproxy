@@ -373,7 +373,7 @@ jobs:
             cd public
             find openwrt-25.12 -type f -name '*.apk' -print0 | sort -z | xargs -0 sha256sum > openwrt-25.12/SHA256SUMS
           )
-          printf '%s\\n' "$UPSTREAM_REF" > public/openwrt-25.12/upstream-version.txt
+          printf '%s\n' "$UPSTREAM_REF" > public/openwrt-25.12/upstream-version.txt
           FEED_BYTES="$(du -sb public | awk '{print $1}')"
           echo "Generated feed size: $FEED_BYTES bytes"
           if [ "$FEED_BYTES" -gt 980000000 ]; then
