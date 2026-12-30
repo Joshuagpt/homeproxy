@@ -667,7 +667,7 @@ if (!isEmpty(main_node)) {
 				type: 'fallback',
 				tag: 'main-out',
 				outbounds: map(main_urltest_nodes, (k) => `cfg-${k}-out`),
-				blacklist_timeout: strToTime(main_urltest_interval)
+				blacklist_timeout: strToTime(main_urltest_interval || '180')
 			});
 		} else {
 			const main_urltest_tolerance = uci.get(uciconfig, ucimain, 'main_urltest_tolerance');
