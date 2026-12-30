@@ -97,9 +97,9 @@ jobs:
           path = Path("examples/xhttp/server.json")
           content = path.read_text()
           needle = '"server_name": "example.com",'
-          replacement = needle + (
-              '\\n        "certificate_path": "' + cert_dir + '/xhttp-test.crt",' +
-              '\\n        "key_path": "' + cert_dir + '/xhttp-test.key",'
+          replacement = (
+              needle + chr(10) + '        "certificate_path": "' + cert_dir + '/xhttp-test.crt",' +
+              chr(10) + '        "key_path": "' + cert_dir + '/xhttp-test.key",'
           )
           if needle not in content:
               raise SystemExit("Could not find server TLS server_name in XHTTP example")
