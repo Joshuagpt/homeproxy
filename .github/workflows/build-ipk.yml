@@ -18,7 +18,7 @@ on:
     branches:
       - master
       - dev
-      - feature/sing-box-extended-xhttp
+      - homeproxy-extended
     paths:
       - 'htdocs/**'
       - 'po/**'
