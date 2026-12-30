@@ -95,6 +95,10 @@ export function strToTime(str) {
 	return !isEmpty(str) ? (str + 's') : null;
 };
 
+export function strToMs(str) {
+	return !isEmpty(str) ? (str + 'ms') : null;
+};
+
 export function removeBlankAttrs(res) {
 	let content;
 
