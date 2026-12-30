@@ -306,7 +306,7 @@ function parseShareLink(uri, features) {
 				tls_utls: features.with_utls ? params.get('fp') : null,
 				vless_flow: ['tls', 'reality'].includes(params.get('security')) ? params.get('flow') : null,
 				xhttp_mode: (params.get('type') === 'xhttp') ? (params.get('mode') || 'stream-up') : null,
-				xhttp_extra: (params.get('type') === 'xhttp') ? params.get('extra') : null
+				xhttp_extra: (params.get('type') === 'xhttp' && params.get('extra')) ? hp.decodeBase64Str(params.get('extra')) : null
 			};
 			switch (params.get('type')) {
 			case 'grpc':
