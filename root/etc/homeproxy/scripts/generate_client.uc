@@ -740,7 +740,7 @@ config.outbounds = [
 		type: 'direct',
 		tag: 'direct-out',
 		routing_mark: strToInt(self_mark)
-	},
+	}
 ];
 
 /* Main outbounds */
