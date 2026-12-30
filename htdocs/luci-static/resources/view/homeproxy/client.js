@@ -45,6 +45,13 @@ const callOutboundDelay = rpc.declare({
 	expect: { '': {} }
 });
 
+/* Keep node delay results across LuCI tab re-renders. */
+const outboundDelayState = {
+	lastTest: 0,
+	inFlight: false,
+	results: {}
+};
+
 function getServiceStatus() {
 	return L.resolveDefault(callServiceList('homeproxy'), {}).then((res) => {
 		let isRunning = false;
@@ -177,27 +184,25 @@ return view.extend({
 					badge.style.color = result == null ? 'inherit' : (result < 0 ? 'var(--error-color, #d9534f)' : 'var(--success-color, #2e8b57)');
 				});
 			};
-			let lastTest = 0, inFlight = false, delayResults = {};
+			const delayResults = outboundDelayState.results;
 			poll.add(() => {
 				const strategy = uci.get('homeproxy', 'config', 'main_node');
 				const running = getServiceStatus();
 				return Promise.resolve(running).then((isRunning) => {
 					if (!isRunning || !['urltest', 'fallback'].includes(strategy)) {
-						delayResults = {};
+						Object.keys(delayResults).forEach((key) => delete delayResults[key]);
 						updateDelayLabels(delayResults);
 						return;
 					}
 					const now = Date.now();
 					const interval = Math.max(10, parseInt(uci.get('homeproxy', 'config', 'main_urltest_interval') || '180', 10)) * 1000;
-					if (inFlight || now - lastTest < interval)
+					if (outboundDelayState.inFlight || now - outboundDelayState.lastTest < interval)
 						return;
 					const tags = Array.from(widget.querySelectorAll('.item input[type="hidden"]')).map((input) => input.value);
 					if (!tags.length)
 						return;
-					inFlight = true;
-					lastTest = now;
-					delayResults = {};
-					updateDelayLabels(delayResults);
+					outboundDelayState.inFlight = true;
+					outboundDelayState.lastTest = now;
 					const testBatch = (offset) => {
 						const batch = tags.slice(offset, offset + 3);
 						return Promise.all(batch.map((tag) => callOutboundDelay('cfg-' + tag + '-out').then((res) => [tag, Number.isInteger(res.delay) ? res.delay : -1]).catch(() => [tag, -1])))
@@ -207,7 +212,7 @@ return view.extend({
 							return offset + 3 < tags.length ? testBatch(offset + 3) : null;
 						});
 					};
-					return testBatch(0).finally(() => inFlight = false);
+					return testBatch(0).finally(() => outboundDelayState.inFlight = false);
 				});
 			});
 			widget.addEventListener('cbi-dynlist-change', () => updateDelayLabels(delayResults));
