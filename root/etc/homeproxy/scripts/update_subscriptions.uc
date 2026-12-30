@@ -349,7 +349,8 @@ function parse_uri(uri) {
 				tls_reality_public_key: params.pbk ? urldecode(params.pbk) : null,
 				tls_reality_short_id: params.sid,
 				tls_utls: sing_features.with_utls ? params.fp : null,
-				vless_flow: (params.security in ['tls', 'reality']) ? params.flow : null
+				vless_flow: (params.security in ['tls', 'reality']) ? params.flow : null,
+				xhttp_mode: params.mode || 'stream-up'
 			};
 			switch(params.type) {
 			case 'grpc':
@@ -363,6 +364,10 @@ function parse_uri(uri) {
 				}
 				break;
 			case 'httpupgrade':
+				config.httpupgrade_host = params.host ? urldecode(params.host) : null;
+				config.http_path = params.path ? urldecode(params.path) : null;
+				break;
+			case 'xhttp':
 				config.httpupgrade_host = params.host ? urldecode(params.host) : null;
 				config.http_path = params.path ? urldecode(params.path) : null;
 				break;
