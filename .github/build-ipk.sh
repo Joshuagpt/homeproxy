@@ -148,9 +148,9 @@ EOF
 
 	cat > "$TEMP_PKG_DIR/CONTROL/postinst" <<'EOF'
 #!/bin/sh
-[ "\${IPKG_NO_SCRIPT}" = "1" ] && exit 0
-[ -s "\${IPKG_INSTROOT}/lib/functions.sh" ] || exit 0
-. "\${IPKG_INSTROOT}/lib/functions.sh"
+[ "${IPKG_NO_SCRIPT}" = "1" ] && exit 0
+[ -s "${IPKG_INSTROOT}/lib/functions.sh" ] || exit 0
+. "${IPKG_INSTROOT}/lib/functions.sh"
 default_postinst "$0" "$@"
 EOF
 	chmod 0755 "$TEMP_PKG_DIR/CONTROL/postinst"
@@ -168,8 +168,8 @@ EOF
 
 	cat > "$TEMP_PKG_DIR/CONTROL/prerm" <<'EOF'
 #!/bin/sh
-[ -s "\${IPKG_INSTROOT}/lib/functions.sh" ] || exit 0
-. "\${IPKG_INSTROOT}/lib/functions.sh"
+[ -s "${IPKG_INSTROOT}/lib/functions.sh" ] || exit 0
+. "${IPKG_INSTROOT}/lib/functions.sh"
 default_prerm "$0" "$@"
 EOF
 	chmod 0755 "$TEMP_PKG_DIR/CONTROL/prerm"
