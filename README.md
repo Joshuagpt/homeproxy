@@ -37,9 +37,14 @@ grep -q "BEGIN PUBLIC KEY" /tmp/homeproxy-extended-repo.pem &&
 grep -q "END PUBLIC KEY" /tmp/homeproxy-extended-repo.pem &&
 cp /tmp/homeproxy-extended-repo.pem /etc/apk/keys/homeproxy-extended-repo.pem
 
-# 2. 自动识别设备软件包架构
-ARCH="$(apk --print-arch)"
-echo "当前设备架构：$ARCH"
+# 2. 读取 OpenWrt 固件的目标架构（用于软件源目录）
+ARCH="$(. /etc/openwrt_release; printf '%s' "$DISTRIB_ARCH")"
+if [ -z "$ARCH" ]; then
+  echo "错误：无法从 /etc/openwrt_release 读取 DISTRIB_ARCH" >&2
+  exit 1
+fi
+echo "当前设备软件源架构：$ARCH"
+echo "APK 包管理器架构：$(apk --print-arch)"
 
 # 3. 添加对应架构的 APK 软件源（重复执行不会重复写入）
 mkdir -p /etc/apk/repositories.d
@@ -129,11 +134,15 @@ apk update
 | **设备架构** | 以所选上游 Release 实际提供的 OpenWrt APK 资产为准 |
 | **软件源索引** | 每种受支持的内核架构对应独立目录及签名索引 |
 
-查看设备当前软件包架构：
+查看设备的软件源目标架构及 APK 包管理器架构：
 
 ```sh
+. /etc/openwrt_release
+printf '软件源目标架构：%s\\n' "$DISTRIB_ARCH"
 apk --print-arch
 ```
+
+> **注意：** `apk --print-arch` 输出的是 APK 包管理器架构（例如 `aarch64`），不一定等于 OpenWrt 固件目标架构。软件源目录使用固件的 `DISTRIB_ARCH`（例如 `aarch64_cortex-a53`），不能直接用 `apk --print-arch` 拼接软件源 URL。
 
 只有上游 Release 确实提供对应架构的内核 APK 时，本仓库才会为该架构生成软件源索引。**请勿使用其他架构的软件包代替。**
 
