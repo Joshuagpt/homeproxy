@@ -41,18 +41,11 @@ jobs:
           gh api "repos/$REPOSITORY/contents/.github/workflows/build-ipk.yml?ref=$DEFAULT_BRANCH" \
             --jq .content | base64 --decode > "$RUNNER_TEMP/build-ipk.yml"
 
-          PINNED_TAG="$(python3 - "$RUNNER_TEMP/build-ipk.yml" <<'PY'
-          from pathlib import Path
-          import re
-          import sys
-
-          content = Path(sys.argv[1]).read_text(encoding="utf-8")
-          match = re.search(r'(?m)^\s*default:\s*"([^"]+)"\s*
-          if not match:
-              raise SystemExit("Could not find the pinned upstream_ref default in build-ipk.yml")
-          print(match.group(1))
-          PY
-          )"
+          PINNED_TAG="$(awk -F '"' '/^[[:space:]]*default:/ { print $2; exit }' "$RUNNER_TEMP/build-ipk.yml")"
+          if [ -z "$PINNED_TAG" ]; then
+            echo "::error::Could not find the pinned upstream_ref default in build-ipk.yml."
+            exit 1
+          fi
 
           echo "Currently pinned release: $PINNED_TAG"
           if [ "$LATEST_TAG" = "$PINNED_TAG" ]; then
@@ -62,12 +55,7 @@ jobs:
 
           RUN_TITLE="Validate HomeProxy Extended ($LATEST_TAG)"
           RUNS="$(gh api "repos/$REPOSITORY/actions/workflows/build-ipk.yml/runs?branch=$DEFAULT_BRANCH&per_page=100")"
-          if jq -e --arg title "$RUN_TITLE" '
-            any(.workflow_runs[];
-              .display_title == $title and
-              (.status == "in_progress" or (.status == "completed" and .conclusion == "success"))
-            )
-          ' <<< "$RUNS" >/dev/null; then
+          if jq -e --arg title "$RUN_TITLE" 'any(.workflow_runs[]; .display_title == $title and (.status == "in_progress" or (.status == "completed" and .conclusion == "success")))' <<< "$RUNS" >/dev/null; then
             echo "Validation for $LATEST_TAG is already running or has succeeded."
             exit 0
           fi
