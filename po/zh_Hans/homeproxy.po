@@ -3110,4 +3110,13 @@ msgid "XHTTP transport requires sing-box-extended."
 msgstr "XHTTP 传输需要使用 sing-box-extended 内核。"
 
 msgid "Fallback"
-msgstr "Fallback"
+msgstr "故障转移（Fallback）"
+
+msgid "Not tested"
+msgstr "未测试"
+
+msgid "Timeout"
+msgstr "超时"
+
+msgid "The test interval in seconds. For Fallback, it controls how long a failed node is skipped."
+msgstr "测试间隔时间（单位：秒）。Fallback 模式下，此参数用于设置故障节点被暂时跳过的时长。"
