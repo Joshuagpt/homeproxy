@@ -74,6 +74,14 @@ jobs:
           path: po2lmo
           sparse-checkout: modules/luci-base/src
 
+      - name: Checkout pinned upstream XHTTP examples
+        uses: actions/checkout@v6
+        with:
+          repository: shtorm-7/sing-box-extended
+          ref: ${{ inputs.upstream_ref || 'v1.14.10-extended-2.7.6' }}
+          path: sing-box-extended-upstream
+          sparse-checkout: examples/xhttp
+
       - name: Install build dependencies
         env:
           DEBIAN_FRONTEND: noninteractive
@@ -102,6 +110,66 @@ jobs:
           make po2lmo
           sudo install -m0755 -s po2lmo /usr/local/bin/po2lmo
           popd
+
+      - name: Validate pinned upstream XHTTP examples
+        env:
+          GH_TOKEN: ${{ github.token }}
+          UPSTREAM_REF: ${{ inputs.upstream_ref || 'v1.14.10-extended-2.7.6' }}
+        run: |
+          set -euo pipefail
+          gh api "repos/shtorm-7/sing-box-extended/releases/tags/$UPSTREAM_REF" > "$RUNNER_TEMP/upstream-release.json"
+          python3 - "$RUNNER_TEMP/upstream-release.json" "$RUNNER_TEMP/sing-box-x86_64.apk.url" "$RUNNER_TEMP/sing-box-x86_64.apk.sha256" <<'PY'
+          import json, re, sys
+          release = json.load(open(sys.argv[1], encoding="utf-8"))
+          for asset in release.get("assets", []):
+              if re.fullmatch(r"sing-box-extended_[^/]+_openwrt_x86_64\.apk", asset.get("name", "")):
+                  digest = asset.get("digest") or ""
+                  if not digest.startswith("sha256:"):
+                      raise SystemExit("Upstream x86_64 APK has no SHA256 digest")
+                  open(sys.argv[2], "w").write(asset["browser_download_url"])
+                  open(sys.argv[3], "w").write(digest.split(":", 1)[1])
+                  break
+          else:
+              raise SystemExit("Pinned upstream release has no OpenWrt x86_64 APK")
+          PY
+
+          curl --fail --location --retry 3 --retry-all-errors \
+            "$(cat "$RUNNER_TEMP/sing-box-x86_64.apk.url")" \
+            -o "$RUNNER_TEMP/sing-box-x86_64.apk"
+          echo "$(cat "$RUNNER_TEMP/sing-box-x86_64.apk.sha256")  $RUNNER_TEMP/sing-box-x86_64.apk" | sha256sum -c -
+
+          VERIFY_ROOT="$RUNNER_TEMP/sing-box-verify-root"
+          mkdir -p "$VERIFY_ROOT/etc/apk"
+          printf '%s\n' x86_64 > "$VERIFY_ROOT/etc/apk/arch"
+          apk --root "$VERIFY_ROOT" --initdb --allow-untrusted --no-network \
+            add --no-scripts --no-commit-hooks --no-deps "$RUNNER_TEMP/sing-box-x86_64.apk"
+
+          SING_BOX="$VERIFY_ROOT/usr/bin/sing-box"
+          test -x "$SING_BOX"
+          "$SING_BOX" version
+          "$SING_BOX" check -c sing-box-extended-upstream/examples/xhttp/client.json
+
+          openssl req -x509 -newkey rsa:2048 -nodes \
+            -keyout "$RUNNER_TEMP/xhttp-test.key" \
+            -out "$RUNNER_TEMP/xhttp-test.crt" \
+            -subj "/CN=example.com" -days 1
+          python3 - "$RUNNER_TEMP" <<'PY'
+          from pathlib import Path
+          import sys
+          cert_dir = sys.argv[1]
+          source = Path("sing-box-extended-upstream/examples/xhttp/server.json")
+          content = source.read_text()
+          needle = '"server_name": "example.com",'
+          replacement = (
+              needle + chr(10) + '        "certificate_path": "' + cert_dir + '/xhttp-test.crt",' +
+              chr(10) + '        "key_path": "' + cert_dir + '/xhttp-test.key",'
+          )
+          if needle not in content:
+              raise SystemExit("Could not locate TLS server_name in upstream XHTTP example")
+          target = Path(sys.argv[1]) / "xhttp-server.json"
+          target.write_text(content.replace(needle, replacement, 1))
+          PY
+          "$SING_BOX" check -c "$RUNNER_TEMP/xhttp-server.json"
 
       - name: Build HomeProxy Extended APK
         run: |
