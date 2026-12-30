@@ -40,6 +40,20 @@ apk add luci-app-homeproxy-extended
 
 The architecture list is generated from the selected upstream sing-box-extended release assets. Unsupported architectures are not published with an empty or fabricated package index.
 
+## One-time repository setup
+
+1. In **Settings → Pages**, set the deployment source to **GitHub Actions**.
+2. Generate an unencrypted P-256 signing key locally:
+
+   ```sh
+   openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out homeproxy-repo-key.pem
+   ```
+
+3. In **Settings → Secrets and variables → Actions**, create the repository secret named `APK_SIGN_KEY` and paste the complete contents of `homeproxy-repo-key.pem`.
+4. Keep the private key in a secure backup. Never commit or upload it. The workflow derives and publishes the matching public key automatically.
+
+The first feed deployment is performed by publishing a GitHub Release or manually running the workflow with `publish_feed` enabled.
+
 ## Signing
 
 The repository index is signed with the private key stored only in the GitHub Actions secret `APK_SIGN_KEY`. The corresponding public key is published as `openwrt-25.12/public-key.pem`. Never commit the private key to this repository.
