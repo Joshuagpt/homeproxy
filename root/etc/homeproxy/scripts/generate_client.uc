@@ -326,7 +326,7 @@ function generate_outbound(node) {
 			ping_timeout: strToTime(node.http_ping_timeout),
 			permit_without_stream: strToBool(node.grpc_permit_without_stream),
 			mode: (node.transport === 'xhttp') ? (node.xhttp_mode || 'stream-up') : null,
-			x_padding_bytes: (node.transport === 'xhttp') ? node.xhttp_padding_bytes : null
+			x_padding_bytes: (node.transport === 'xhttp') ? (isEmpty(node.xhttp_padding_bytes) || node.xhttp_padding_bytes === '0' ? '100-1000' : node.xhttp_padding_bytes) : null
 		} : null,
 		udp_over_tcp: (node.udp_over_tcp === '1') ? {
 			enabled: true,
