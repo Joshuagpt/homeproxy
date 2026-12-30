@@ -57,7 +57,7 @@ const ipv6_support = uci.get(uciconfig, ucimain, 'ipv6_support') || '0';
 let main_node, main_udp_node, dedicated_udp_node, default_outbound, default_outbound_dns,
     domain_strategy, dns_server, china_dns_server, dns_default_strategy, dns_default_server,
     dns_disable_cache, dns_disable_cache_expire, dns_client_subnet,
-    cache_file_store_rdrc, cache_file_rdrc_timeout, direct_domain_list, proxy_domain_list;
+    cache_file_store_dns, direct_domain_list, proxy_domain_list;
 
 if (routing_mode !== 'custom') {
 	main_node = uci.get(uciconfig, ucimain, 'main_node') || 'nil';
@@ -89,8 +89,7 @@ if (routing_mode !== 'custom') {
 	dns_disable_cache = uci.get(uciconfig, ucidnssetting, 'disable_cache');
 	dns_disable_cache_expire = uci.get(uciconfig, ucidnssetting, 'disable_cache_expire');
 	dns_client_subnet = uci.get(uciconfig, ucidnssetting, 'client_subnet');
-	cache_file_store_rdrc = uci.get(uciconfig, ucidnssetting, 'cache_file_store_rdrc'),
-	cache_file_rdrc_timeout = uci.get(uciconfig, ucidnssetting, 'cache_file_rdrc_timeout');
+	cache_file_store_dns = uci.get(uciconfig, ucidnssetting, 'cache_file_store_dns') || uci.get(uciconfig, ucidnssetting, 'cache_file_store_rdrc');
 
 	/* Routing settings */
 	default_outbound = uci.get(uciconfig, uciroutingsetting, 'default_outbound') || 'nil';
@@ -390,6 +389,50 @@ function get_ruleset(cfg) {
 	for (let i in cfg)
 		push(rules, isEmpty(i) ? null : 'cfg-' + i + '-rule');
 	return rules;
+}
+
+function isDirectOutboundTag(tag) {
+	if (isEmpty(tag) || tag === 'block-out')
+		return false;
+	if (tag === 'direct-out')
+		return true;
+
+	let node_name = tag;
+	if (match(node_name, /^cfg-.+-out$/))
+		node_name = substr(node_name, 4, length(node_name) - 8);
+
+	if (node_name === 'main-out') {
+		if (isEmpty(main_node) || main_node === 'urltest' || main_node === 'fallback')
+			return false;
+		node_name = main_node;
+	}
+
+	const routing_node = uci.get_all(uciconfig, node_name);
+	if (!isEmpty(routing_node) && !isEmpty(routing_node.node) && routing_node.node !== 'urltest')
+		node_name = routing_node.node;
+
+	const node = uci.get_all(uciconfig, node_name);
+	return !isEmpty(node) && node.type === 'direct';
+}
+
+const http_clients = [];
+const http_seen = {};
+
+function http_client_for(detour) {
+	if (isEmpty(detour))
+		detour = (routing_mode === 'custom') ? (get_outbound(default_outbound) || 'direct-out') : 'direct-out';
+
+	const tag = 'hp-' + detour;
+	if (http_seen[detour])
+		return tag;
+
+	http_seen[detour] = true;
+	const client = { tag: tag };
+	if (!(isEmpty(self_mark) && isDirectOutboundTag(detour)))
+		client.detour = detour;
+
+	push(http_clients, client);
+	return tag;
 }
 /* Config helper end */
 
@@ -889,21 +932,21 @@ if (!isEmpty(main_node)) {
 			tag: 'geoip-cn',
 			format: 'binary',
 			url: 'https://fastly.jsdelivr.net/gh/1715173329/IPCIDR-CHINA@rule-set/cn.srs',
-			download_detour: 'main-out'
+			http_client: http_client_for('main-out')
 		});
 		push(config.route.rule_set, {
 			type: 'remote',
 			tag: 'geosite-cn',
 			format: 'binary',
 			url: 'https://fastly.jsdelivr.net/gh/1715173329/sing-geosite@rule-set-unstable/geosite-geolocation-cn.srs',
-			download_detour: 'main-out'
+			http_client: http_client_for('main-out')
 		});
 		push(config.route.rule_set, {
 			type: 'remote',
 			tag: 'geosite-noncn',
 			format: 'binary',
 			url: 'https://fastly.jsdelivr.net/gh/1715173329/sing-geosite@rule-set-unstable/geosite-geolocation-!cn.srs',
-			download_detour: 'main-out'
+			http_client: http_client_for('main-out')
 		});
 	}
 
@@ -973,7 +1016,7 @@ if (!isEmpty(main_node)) {
 			format: cfg.format,
 			path: cfg.path,
 			url: cfg.url,
-			download_detour: get_outbound(cfg.outbound),
+			http_client: (cfg.type === 'remote') ? http_client_for(get_outbound(cfg.outbound) || get_outbound(default_outbound)) : null,
 			update_interval: cfg.update_interval
 		});
 	});
@@ -986,8 +1029,7 @@ if (routing_mode in ['bypass_mainland_china', 'custom']) {
 		cache_file: {
 			enabled: true,
 			path: RUN_DIR + '/cache.db',
-			store_rdrc: strToBool(cache_file_store_rdrc),
-			rdrc_timeout: strToTime(cache_file_rdrc_timeout),
+			store_dns: strToBool(cache_file_store_dns),
 		}
 	};
 }
@@ -999,6 +1041,9 @@ if (!isEmpty(main_node) && main_node in ['urltest', 'fallback']) {
 		external_controller: '127.0.0.1:19090'
 	};
 }
+if (length(http_clients))
+	config.http_clients = http_clients;
+
 /* Experimental end */
 
 system('mkdir -p ' + RUN_DIR);
