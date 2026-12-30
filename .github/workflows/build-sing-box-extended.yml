@@ -10,6 +10,11 @@ on:
         type: string
   schedule:
     - cron: "17 4 * * *"
+  push:
+    branches:
+      - feature/sing-box-extended-xhttp
+    paths:
+      - '.github/workflows/build-sing-box-extended.yml'
 
 permissions:
   contents: read
@@ -64,6 +69,8 @@ jobs:
             -ldflags "-X 'github.com/sagernet/sing-box/constant.Version=${{ steps.upstream.outputs.version }}' $LDFLAGS_SHARED -s -w -buildid=" \
             ./cmd/sing-box
           ./dist/sing-box version
+          ./dist/sing-box check -c examples/xhttp/client.json
+          ./dist/sing-box check -c examples/xhttp/server.json
 
       - name: Install apk-tools
         shell: bash
