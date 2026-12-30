@@ -963,6 +963,14 @@ if (routing_mode in ['bypass_mainland_china', 'custom']) {
 		}
 	};
 }
+
+if (main_node in ['urltest', 'fallback']) {
+	if (!config.experimental)
+		config.experimental = {};
+	config.experimental.clash_api = {
+		external_controller: '127.0.0.1:9090'
+	};
+}
 /* Experimental end */
 
 system('mkdir -p ' + RUN_DIR);
