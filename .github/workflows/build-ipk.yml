@@ -214,6 +214,7 @@ jobs:
           chmod 700 "$RUNNER_TEMP/homeproxy-keys"
           printf '%s\n' "$APK_SIGN_KEY" > "$RUNNER_TEMP/homeproxy-keys/private.pem"
           chmod 600 "$RUNNER_TEMP/homeproxy-keys/private.pem"
+          trap 'rm -f "$RUNNER_TEMP/homeproxy-keys/private.pem"' EXIT
           openssl pkey -in "$RUNNER_TEMP/homeproxy-keys/private.pem" -pubout -out public-key.pem
           cp public-key.pem "$RUNNER_TEMP/homeproxy-keys/public.pem"
           openssl pkey -in "$RUNNER_TEMP/homeproxy-keys/private.pem" -check -noout
