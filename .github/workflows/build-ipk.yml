@@ -1,5 +1,5 @@
 name: Build HomeProxy Extended and publish APK feed
-run-name: Validate HomeProxy Extended (${{ inputs.upstream_ref || 'v1.14.10-extended-2.7.6' }})
+run-name: Validate HomeProxy Extended (${{ inputs.upstream_ref || github.event_name }})
 
 on:
   workflow_dispatch:
@@ -14,6 +14,9 @@ on:
         required: true
         default: false
         type: boolean
+
+  schedule:
+    - cron: "17 3 * * 1"
 
   push:
     branches:
@@ -55,7 +58,49 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  check-upstream:
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    outputs:
+      upstream_ref: ${{ steps.compare.outputs.upstream_ref }}
+      needs_build: ${{ steps.compare.outputs.needs_build }}
+    steps:
+      - name: Compare latest upstream release with pinned version
+        id: compare
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEFAULT_BRANCH: homeproxy-extended
+        run: |
+          set -euo pipefail
+
+          LATEST_TAG="$(gh api repos/shtorm-7/sing-box-extended/releases/latest --jq .tag_name)"
+          if [ -z "$LATEST_TAG" ]; then
+            echo "::error::Could not determine the latest upstream release tag."
+            exit 1
+          fi
+
+          gh api "repos/$GITHUB_REPOSITORY/contents/.github/workflows/build-ipk.yml?ref=$DEFAULT_BRANCH" \
+            --jq .content | base64 --decode > "$RUNNER_TEMP/build-ipk.yml"
+          PINNED_TAG="$(awk -F '"' '/^[[:space:]]*default:/ { print $2; exit }' "$RUNNER_TEMP/build-ipk.yml")"
+          if [ -z "$PINNED_TAG" ]; then
+            echo "::error::Could not read the pinned upstream version."
+            exit 1
+          fi
+
+          echo "Latest upstream release: $LATEST_TAG"
+          echo "Currently pinned release: $PINNED_TAG"
+          echo "upstream_ref=$LATEST_TAG" >> "$GITHUB_OUTPUT"
+          if [ "$LATEST_TAG" = "$PINNED_TAG" ]; then
+            echo "needs_build=false" >> "$GITHUB_OUTPUT"
+            echo "No new upstream release. Skipping the build."
+          else
+            echo "needs_build=true" >> "$GITHUB_OUTPUT"
+            echo "New upstream release detected. Starting validation-only build."
+          fi
+
   build:
+    needs: check-upstream
+    if: always() && (github.event_name != 'schedule' || needs.check-upstream.outputs.needs_build == 'true')
     runs-on: ubuntu-latest
     steps:
       - name: Checkout source
@@ -80,7 +125,7 @@ jobs:
         uses: actions/checkout@v6
         with:
           repository: shtorm-7/sing-box-extended
-          ref: ${{ inputs.upstream_ref || 'v1.14.10-extended-2.7.6' }}
+          ref: ${{ inputs.upstream_ref || needs.check-upstream.outputs.upstream_ref || 'v1.14.10-extended-2.7.6' }}
           path: sing-box-extended-upstream
           sparse-checkout: examples/xhttp
 
@@ -116,7 +161,7 @@ jobs:
       - name: Validate pinned upstream XHTTP examples
         env:
           GH_TOKEN: ${{ github.token }}
-          UPSTREAM_REF: ${{ inputs.upstream_ref || 'v1.14.10-extended-2.7.6' }}
+          UPSTREAM_REF: ${{ inputs.upstream_ref || needs.check-upstream.outputs.upstream_ref || 'v1.14.10-extended-2.7.6' }}
         run: |
           set -euo pipefail
           gh api "repos/shtorm-7/sing-box-extended/releases/tags/$UPSTREAM_REF" > "$RUNNER_TEMP/upstream-release.json"
@@ -192,7 +237,7 @@ jobs:
       - name: Smoke-test signed aarch64_cortex-a53 APK index
         env:
           GH_TOKEN: ${{ github.token }}
-          UPSTREAM_REF: ${{ inputs.upstream_ref || 'v1.14.10-extended-2.7.6' }}
+          UPSTREAM_REF: ${{ inputs.upstream_ref || needs.check-upstream.outputs.upstream_ref || 'v1.14.10-extended-2.7.6' }}
         run: |
           set -euo pipefail
           gh api "repos/shtorm-7/sing-box-extended/releases/tags/$UPSTREAM_REF" > "$RUNNER_TEMP/smoke-release.json"
@@ -262,7 +307,7 @@ jobs:
         env:
           APK_SIGN_KEY: ${{ secrets.APK_SIGN_KEY }}
           GH_TOKEN: ${{ github.token }}
-          UPSTREAM_REF: ${{ inputs.upstream_ref || 'v1.14.10-extended-2.7.6' }}
+          UPSTREAM_REF: ${{ inputs.upstream_ref || needs.check-upstream.outputs.upstream_ref || 'v1.14.10-extended-2.7.6' }}
         run: |
           set -euo pipefail
 
