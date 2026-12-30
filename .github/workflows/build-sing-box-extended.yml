@@ -82,6 +82,14 @@ jobs:
 
           ./dist/sing-box-host version
           ./dist/sing-box-host check -c examples/xhttp/client.json
+
+          # The upstream server example intentionally omits certificate material.
+          # Generate a short-lived test certificate so config validation can reach XHTTP fields.
+          openssl req -x509 -newkey rsa:2048 -nodes \
+            -keyout "$RUNNER_TEMP/xhttp-test.key" \
+            -out "$RUNNER_TEMP/xhttp-test.crt" \
+            -subj "/CN=example.com" -days 1
+          sed -i "/\"server_name\": \"example.com\",/a\\        \"certificate_path\": \"$RUNNER_TEMP/xhttp-test.crt\",\\n        \"key_path\": \"$RUNNER_TEMP/xhttp-test.key\"," examples/xhttp/server.json
           ./dist/sing-box-host check -c examples/xhttp/server.json
 
       - name: Install apk-tools
