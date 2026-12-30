@@ -53,6 +53,15 @@ jobs:
           cache: true
           cache-dependency-path: sing-box-extended/go.sum
 
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Build embedded admin panel assets
+        working-directory: sing-box-extended
+        run: make build_admin_panel
+
       - name: Build ARM64 OpenWrt binary
         working-directory: sing-box-extended
         env:
