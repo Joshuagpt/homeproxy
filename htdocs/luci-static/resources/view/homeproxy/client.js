@@ -173,13 +173,14 @@ return view.extend({
 					badge.style.color = result == null ? 'inherit' : (result < 0 ? 'var(--error-color, #d9534f)' : 'var(--success-color, #2e8b57)');
 				});
 			};
-			let lastTest = 0, inFlight = false;
+			let lastTest = 0, inFlight = false, delayResults = {};
 			poll.add(() => {
 				const strategy = uci.get('homeproxy', 'config', 'main_node');
 				const running = getServiceStatus();
 				return Promise.resolve(running).then((isRunning) => {
 					if (!isRunning || !['urltest', 'fallback'].includes(strategy)) {
-						updateDelayLabels(null);
+						delayResults = {};
+						updateDelayLabels(delayResults);
 						return;
 					}
 					const now = Date.now();
@@ -193,14 +194,15 @@ return view.extend({
 					lastTest = now;
 					return Promise.all(tags.map((tag) => callOutboundDelay('cfg-' + tag + '-out').then((res) => [tag, Number.isInteger(res.delay) ? res.delay : -1]).catch(() => [tag, -1])))
 					.then((values) => {
-						const results = {};
-						values.forEach(([tag, delay]) => results[tag] = delay);
-						updateDelayLabels(results);
+						delayResults = {};
+						values.forEach(([tag, delay]) => delayResults[tag] = delay);
+						updateDelayLabels(delayResults);
 					})
 					.finally(() => inFlight = false);
 				});
 			});
-			updateDelayLabels(null);
+			widget.addEventListener('cbi-dynlist-change', () => updateDelayLabels(delayResults));
+			updateDelayLabels(delayResults);
 			return widget;
 		};
 
