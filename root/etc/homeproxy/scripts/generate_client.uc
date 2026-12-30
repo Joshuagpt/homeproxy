@@ -741,10 +741,6 @@ config.outbounds = [
 		tag: 'direct-out',
 		routing_mark: strToInt(self_mark)
 	},
-	{
-		type: 'block',
-		tag: 'block-out'
-	}
 ];
 
 /* Main outbounds */
@@ -1052,7 +1048,13 @@ if (!isEmpty(main_node)) {
 			override_port: final_override.override_port
 		});
 
-	config.route.final = get_outbound(default_outbound);
+	const final_outbound = get_outbound(default_outbound);
+	if (final_outbound === 'block-out') {
+		config.route.rules.push({ action: 'reject' });
+		config.route.final = 'direct-out';
+	} else {
+		config.route.final = final_outbound;
+	}
 
 	/* Rule set */
 	uci.foreach(uciconfig, uciruleset, (cfg) => {
