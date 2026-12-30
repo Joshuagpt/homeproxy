@@ -22,7 +22,7 @@ const ubus = connect();
 function getWebsocketTransportPath(node) {
 	let path = node.ws_path || '/';
 	let early_data = node.websocket_early_data || '';
-	let legacy = early_data.match(/^(\d+)&(.+)$/);
+	let legacy = match(early_data, /^(\d+)&(.+)$/);
 
 	if (legacy) {
 		let path_parts = split(path, '?');
