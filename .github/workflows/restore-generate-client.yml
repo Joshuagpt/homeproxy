@@ -1,7 +1,10 @@
 name: Restore generate_client.uc
 
 on:
-  workflow_dispatch:
+  workflow_dispatch: {}
+  push:
+    paths:
+      - '.github/workflows/restore-generate-client.yml'
 
 permissions:
   contents: write
@@ -14,6 +17,7 @@ jobs:
         with:
           ref: homeproxy-extended
           fetch-depth: 0
+          token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Restore file from good commit and apply Clash API fix
         run: |
