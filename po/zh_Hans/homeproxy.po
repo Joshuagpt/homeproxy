@@ -2768,8 +2768,8 @@ msgstr "URLTest"
 #: htdocs/luci-static/resources/view/homeproxy/client.js:131
 #: htdocs/luci-static/resources/view/homeproxy/client.js:160
 #: htdocs/luci-static/resources/view/homeproxy/client.js:491
-msgid "URLTest nodes"
-msgstr "URLTest 节点"
+msgid "Node list"
+msgstr "节点列表"
 
 #: htdocs/luci-static/resources/view/homeproxy/node.js:690
 #: htdocs/luci-static/resources/view/homeproxy/server.js:346
@@ -3108,3 +3108,6 @@ msgstr "X-Padding 字节数"
 
 msgid "XHTTP transport requires sing-box-extended."
 msgstr "XHTTP 传输需要使用 sing-box-extended 内核。"
+
+msgid "Fallback"
+msgstr "Fallback"
