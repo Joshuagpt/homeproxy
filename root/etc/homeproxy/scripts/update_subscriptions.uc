@@ -69,6 +69,33 @@ const node_cache = {},
 
 const ubus = connect();
 const sing_features = ubus.call('luci.homeproxy', 'singbox_get_features', {}) || {};
+function parse_websocket_early_data(config) {
+	if (isEmpty(config.ws_path))
+		return;
+
+	let path_parts = split(config.ws_path, '?');
+	if (length(path_parts) < 2)
+		return;
+
+	let query = split(join(slice(path_parts, 1), '?'), '&');
+	let early_data = null;
+	let remaining = [];
+
+	for (let param in query) {
+		let match_result = match(param, /^ed=(\d+)$/);
+		if (match_result && early_data === null)
+			early_data = match_result[1];
+		else
+			push(remaining, param);
+	}
+
+	if (early_data !== null) {
+		config.websocket_early_data_header = 'Sec-WebSocket-Protocol';
+		config.websocket_early_data = early_data;
+		config.ws_path = path_parts[0] + (length(remaining) ? '?' + join(remaining, '&') : '');
+	}
+}
+
 /* Common var end */
 
 /* Log */
@@ -282,11 +309,8 @@ function parse_uri(uri) {
 			case 'ws':
 				config.ws_host = params.host ? urldecode(params.host) : null;
 				config.ws_path = params.path ? urldecode(params.path) : null;
-				if (config.ws_path && match(config.ws_path, /\?ed=/)) {
-					config.websocket_early_data_header = 'Sec-WebSocket-Protocol';
-					config.websocket_early_data = split(config.ws_path, '?ed=')[1];
-					config.ws_path = split(config.ws_path, '?ed=')[0];
-				}
+				if (!isEmpty(config.ws_path))
+					parse_websocket_early_data(config);
 				break;
 			}
 
@@ -351,7 +375,7 @@ function parse_uri(uri) {
 				tls_utls: sing_features.with_utls ? params.fp : null,
 				vless_flow: (params.security in ['tls', 'reality']) ? params.flow : null,
 				xhttp_mode: (params.type === 'xhttp') ? (params.mode || 'stream-up') : null,
-				xhttp_extra: (params.type === 'xhttp') ? params.extra : null
+				xhttp_extra: (params.type === 'xhttp' && params.extra) ? decodeBase64Str(params.extra) : null
 			};
 			switch(params.type) {
 			case 'grpc':
@@ -375,11 +399,8 @@ function parse_uri(uri) {
 			case 'ws':
 				config.ws_host = params.host ? urldecode(params.host) : null;
 				config.ws_path = params.path ? urldecode(params.path) : null;
-				if (config.ws_path && match(config.ws_path, /\?ed=/)) {
-					config.websocket_early_data_header = 'Sec-WebSocket-Protocol';
-					config.websocket_early_data = split(config.ws_path, '?ed=')[1];
-					config.ws_path = split(config.ws_path, '?ed=')[0];
-				}
+				if (!isEmpty(config.ws_path))
+					parse_websocket_early_data(config);
 				break;
 			}
 
@@ -455,11 +476,8 @@ function parse_uri(uri) {
 			case 'ws':
 				config.ws_host = uri.host;
 				config.ws_path = uri.path;
-				if (config.ws_path && match(config.ws_path, /\?ed=/)) {
-					config.websocket_early_data_header = 'Sec-WebSocket-Protocol';
-					config.websocket_early_data = split(config.ws_path, '?ed=')[1];
-					config.ws_path = split(config.ws_path, '?ed=')[0];
-				}
+				if (!isEmpty(config.ws_path))
+					parse_websocket_early_data(config);
 				break;
 			}
 
