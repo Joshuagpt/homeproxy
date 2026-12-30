@@ -160,6 +160,9 @@ return view.extend({
 					label.style.whiteSpace = 'nowrap';
 					item.style.display = 'flex';
 					item.style.alignItems = 'center';
+					item.style.width = '100%';
+					item.style.maxWidth = '100%';
+					item.style.boxSizing = 'border-box';
 					let badge = item.querySelector('.homeproxy-node-delay');
 					if (!badge) {
 						badge = E('span', { 'class': 'homeproxy-node-delay' }, _('Not tested'));
