@@ -140,8 +140,8 @@ jobs:
           VERIFY_ROOT="$RUNNER_TEMP/sing-box-verify-root"
           mkdir -p "$VERIFY_ROOT/etc/apk"
           printf '%s\n' x86_64 > "$VERIFY_ROOT/etc/apk/arch"
-          apk --root "$VERIFY_ROOT" --initdb --allow-untrusted --no-network \
-            add --no-scripts --no-commit-hooks --no-deps "$RUNNER_TEMP/sing-box-x86_64.apk"
+          apk --allow-untrusted extract --no-chown \
+            --destination "$VERIFY_ROOT" "$RUNNER_TEMP/sing-box-x86_64.apk"
 
           SING_BOX="$VERIFY_ROOT/usr/bin/sing-box"
           test -x "$SING_BOX"
