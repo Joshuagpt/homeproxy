@@ -376,6 +376,23 @@ function generate_outbound(node) {
 		udp_fragment: strToBool(node.udp_fragment)
 	};
 
+	if (node.transport === 'xhttp' && !isEmpty(node.xhttp_extra)) {
+		let xhttp_extra;
+		try {
+			xhttp_extra = json(node.xhttp_extra);
+		} catch (e) {
+			die(sprintf("Invalid XHTTP advanced JSON in node '%s': %s", node.label || node['.name'], e));
+		}
+		if (type(xhttp_extra) !== 'object' || isEmpty(xhttp_extra))
+			die(sprintf("XHTTP advanced options in node '%s' must be a non-empty JSON object.", node.label || node['.name']));
+
+		for (let key in xhttp_extra) {
+			if (key === 'type')
+				die(sprintf("XHTTP advanced options in node '%s' must not override transport type.", node.label || node['.name']));
+			outbound.transport[key] = xhttp_extra[key];
+		}
+	}
+
 	if (node.type === 'direct' && (!isEmpty(node.override_address) || !isEmpty(node.override_port)))
 		direct_overrides[node['.name']] = {
 			override_address: node.override_address,
