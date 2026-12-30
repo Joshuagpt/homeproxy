@@ -2768,8 +2768,8 @@ msgstr "URLTest"
 #: htdocs/luci-static/resources/view/homeproxy/client.js:131
 #: htdocs/luci-static/resources/view/homeproxy/client.js:160
 #: htdocs/luci-static/resources/view/homeproxy/client.js:491
-msgid "Node list"
-msgstr "节点列表"
+msgid "Node list (formerly URLTest nodes)"
+msgstr "节点列表（原 URLTest 节点）"
 
 #: htdocs/luci-static/resources/view/homeproxy/node.js:690
 #: htdocs/luci-static/resources/view/homeproxy/server.js:346
