@@ -789,7 +789,9 @@ function renderNodeSettings(section, data, features, main_node, routing_mode) {
 	o.depends('type', 'vmess');
 	o.onchange = function(ev, section_id, value) {
 		let desc = this.map.findElement('id', 'cbid.homeproxy.%s.transport'.format(section_id)).nextElementSibling;
-		if (value === 'http')
+		if (value === 'xhttp')
+			desc.innerHTML = _('XHTTP transport requires sing-box-extended.');
+		else if (value === 'http')
 			desc.innerHTML = _('TLS is not enforced. If TLS is not configured, plain HTTP 1.1 is used.');
 		else if (value === 'quic')
 			desc.innerHTML = _('No additional encryption support: It\'s basically duplicate encryption.');
