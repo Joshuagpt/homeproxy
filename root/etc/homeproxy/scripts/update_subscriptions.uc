@@ -77,7 +77,11 @@ function parse_websocket_early_data(config) {
 	if (length(path_parts) < 2)
 		return;
 
-	let query = split(join(slice(path_parts, 1), '?'), '&');
+	let query_string = '';
+	for (let i = 1; i < length(path_parts); i++)
+		query_string += (i > 1 ? '?' : '') + path_parts[i];
+
+	let query = split(query_string, '&');
 	let early_data = null;
 	let remaining = [];
 
