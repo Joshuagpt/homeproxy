@@ -484,8 +484,7 @@ if (!isEmpty(main_node)) {
 		push(config.dns.rules, {
 			rule_set: 'geosite-cn',
 			action: 'route',
-			server: 'china-dns',
-			strategy: 'prefer_ipv6'
+			server: 'china-dns'
 		});
 		push(config.dns.rules, {
 			type: 'logical',
@@ -500,8 +499,7 @@ if (!isEmpty(main_node)) {
 				}
 			],
 			action: 'route',
-			server: 'china-dns',
-			strategy: 'prefer_ipv6'
+			server: 'china-dns'
 		});
 	}
 } else if (!isEmpty(default_outbound)) {
@@ -534,11 +532,12 @@ if (!isEmpty(main_node)) {
 	});
 
 	/* DNS rules */
+	const builtin_dns_rules = [];
 	uci.foreach(uciconfig, ucidnsrule, (cfg) => {
 		if (cfg.enabled !== '1')
 			return;
 
-		push(config.dns.rules, {
+		const rule = {
 			ip_version: strToInt(cfg.ip_version),
 			query_type: parse_dnsquery(cfg.query_type),
 			network: cfg.network,
@@ -551,8 +550,6 @@ if (!isEmpty(main_node)) {
 			port_range: cfg.port_range,
 			source_ip_cidr: cfg.source_ip_cidr,
 			source_ip_is_private: strToBool(cfg.source_ip_is_private),
-			ip_cidr: cfg.ip_cidr,
-			ip_is_private: strToBool(cfg.ip_is_private),
 			source_port: parse_port(cfg.source_port),
 			source_port_range: cfg.source_port_range,
 			process_name: cfg.process_name,
@@ -561,12 +558,9 @@ if (!isEmpty(main_node)) {
 			user: cfg.user,
 			rule_set: get_ruleset(cfg.rule_set),
 			rule_set_ip_cidr_match_source: strToBool(cfg.rule_set_ip_cidr_match_source),
-			rule_set_ip_cidr_accept_empty: strToBool(cfg.rule_set_ip_cidr_accept_empty),
 			invert: strToBool(cfg.invert),
-			outbound: get_outbound(cfg.outbound),
 			action: cfg.action,
 			server: get_resolver(cfg.server),
-			strategy: cfg.domain_strategy,
 			disable_cache: strToBool(cfg.dns_disable_cache),
 			rewrite_ttl: strToInt(cfg.rewrite_ttl),
 			client_subnet: cfg.client_subnet,
@@ -576,8 +570,44 @@ if (!isEmpty(main_node)) {
 			answer: cfg.predefined_answer,
 			ns: cfg.predefined_ns,
 			extra: cfg.predefined_extra
-		});
+		};
+
+		/* sing-box 1.14 requires response matching for legacy DNS address filters. */
+		const legacy_filter = !isEmpty(cfg.ip_cidr) || strToBool(cfg.ip_is_private) === true;
+		if (legacy_filter && !rule.match_response && cfg.action === 'route') {
+			const eval_tag = '_hp_eval_' + cfg['.name'];
+			const eval_rule = {
+				action: 'evaluate',
+				server: get_resolver(cfg.server),
+				tag: eval_tag
+			};
+			const eval_match_fields = [
+				'inbound', 'ip_version', 'query_type', 'network', 'protocol',
+				'domain', 'domain_suffix', 'domain_keyword', 'domain_regex',
+				'port', 'port_range', 'source_ip_cidr', 'source_ip_is_private',
+				'source_port', 'source_port_range', 'process_name', 'process_path',
+				'process_path_regex', 'user', 'rule_set',
+				'rule_set_ip_cidr_match_source', 'invert'
+			];
+			for (let field in eval_match_fields)
+				eval_rule[eval_match_fields[field]] = rule[eval_match_fields[field]];
+			push(builtin_dns_rules, eval_rule);
+			rule.match_response = eval_tag;
+		}
+
+		if (rule.match_response) {
+			rule.ip_cidr = cfg.ip_cidr;
+			rule.ip_is_private = strToBool(cfg.ip_is_private);
+		}
+
+		if ((rule.action === 'route' || rule.action === 'evaluate') && isEmpty(rule.server)) {
+			warn(sprintf("homeproxy: DNS rule '%s' has no server configured, skipping it.", cfg['.name']));
+			return;
+		}
+
+		push(builtin_dns_rules, rule);
 	});
+	config.dns.rules = builtin_dns_rules;
 
 	if (isEmpty(config.dns.rules))
 		config.dns.rules = null;
