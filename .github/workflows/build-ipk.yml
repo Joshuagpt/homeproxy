@@ -5,6 +5,7 @@ on:
     branches:
       - 'master'
       - 'dev'
+      - 'feature/sing-box-extended-xhttp'
     paths:
       - 'htdocs/**'
       - 'po/**'
