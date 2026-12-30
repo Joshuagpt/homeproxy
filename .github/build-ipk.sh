@@ -23,6 +23,12 @@ function get_mk_value() {
 PKG_NAME="$(get_mk_value "PKG_NAME")"
 if [ "$RELEASE_TYPE" == "release" ]; then
 	PKG_VERSION="$(get_mk_value "PKG_VERSION")"
+	if [ -z "$PKG_VERSION" ]; then
+		PKG_VERSION="${GITHUB_REF_NAME#v}"
+	fi
+	if [ -z "$PKG_VERSION" ]; then
+		PKG_VERSION="$PKG_SOURCE_DATE_EPOCH~$(git -C "$PKG_DIR" rev-parse --short HEAD)"
+	fi
 else
 	PKG_VERSION="$PKG_SOURCE_DATE_EPOCH~$(git -C "$PKG_DIR" rev-parse --short HEAD)"
 fi
