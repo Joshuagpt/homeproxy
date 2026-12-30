@@ -2,35 +2,33 @@
 
 面向现代 **OpenWrt 25.12** 的 sing-box 图形管理界面，基于 HomeProxy LuCI 前端进行扩展，适配上游 **[sing-box-extended](https://github.com/shtorm-7/sing-box-extended)** 内核。
 
-本项目主要负责 **LuCI 前端、配置生成、RPC 适配及简体中文界面**；sing-box-extended 内核由上游项目独立维护。本仓库不维护独立的 sing-box 内核分支。
-
 本仓库由两个协同工作的独立软件包组成：
 
 * **`luci-app-homeproxy-extended`**：HomeProxy Extended LuCI 前端，负责界面、节点与服务端配置管理、配置文件生成及 RPC 适配。
 * **`sing-box-extended`**：由上游项目发布的 sing-box 扩展内核。本仓库在构建软件源时下载指定版本的上游 APK，不重新编译或维护内核分支。
 
-> **项目分工与上游声明**：本项目是 HomeProxy LuCI 前端的独立扩展维护分支。前端代码及原有版权、许可声明遵循仓库中的 LICENSE 和源文件声明；内核由 [shtorm-7/sing-box-extended](https://github.com/shtorm-7/sing-box-extended) 发布和维护。本仓库负责前端功能调整、配置/RPC 适配、构建工作流及 APK 软件源发布。
+> **项目分工与上游声明**：本项目是 HomeProxy LuCI 前端的独立扩展维护分支，主要负责前端功能调整、配置生成、RPC 适配、简体中文界面、构建工作流及 APK 软件源发布。前端代码及原有版权、许可声明遵循本仓库 LICENSE 和源文件声明；内核由 [shtorm-7/sing-box-extended](https://github.com/shtorm-7/sing-box-extended) 独立发布和维护，本仓库不维护独立的 sing-box 内核分支。
 
 ## HomeProxy Extended OpenWrt 25.12 APK 软件源
 
-本仓库提供面向 **OpenWrt 25.12** 的第三方 APK 软件源。软件包由 GitHub Actions 构建、校验并生成签名索引，随后发布到 GitHub Pages。
+本仓库提供面向 **OpenWrt 25.12** 的第三方 APK 软件源。前端 APK 由本仓库 GitHub Actions 构建；内核 APK 从指定版本的上游 Release 下载。工作流会校验软件包、生成签名索引，并发布到 GitHub Pages。
 
 | 项目 | 信息 |
 | :--- | :--- |
 | 软件源主页 | [HomeProxy Extended APK Feed](https://joshuagpt.github.io/homeproxy/) |
 | 软件源索引（packages.adb） | [打开 aarch64_cortex-a53 软件源索引](https://joshuagpt.github.io/homeproxy/openwrt-25.12/aarch64_cortex-a53/packages.adb) |
 | 签名公钥 | [下载 public-key.pem](https://joshuagpt.github.io/homeproxy/openwrt-25.12/public-key.pem) |
-| 适用系统 | OpenWrt 25.12.x |
+| 适用版本 | OpenWrt 25.12.x |
 | 包管理器 | APK（apk-tools 3） |
 | 前端软件包 | `luci-app-homeproxy-extended` |
 | 内核软件包 | `sing-box-extended` |
-| 内核架构 | 以所选上游 Release 实际提供的 OpenWrt APK 架构为准 |
+| 软件包架构 | 以所选上游 Release 实际提供的 OpenWrt APK 架构为准 |
 
 ### 添加软件源（OpenWrt 25.12）
 
-OpenWrt 25.12 使用 **APK 包管理器**。添加本软件源需要导入签名公钥，并配置与设备架构对应的 `packages.adb` 索引。
+操作方式与 Nikki 等第三方 APK 软件源类似：**添加一次签名公钥和软件源地址**，之后即可通过 LuCI「系统 → 软件包」刷新列表、搜索和管理软件包。OpenWrt 25.12 使用 APK 包管理器，以下命令会自动识别设备架构并配置对应的软件源索引。
 
-以下命令适用于 OpenWrt 25.12。**此步骤只添加公钥、软件源地址并刷新软件包索引，不会安装、卸载或替换现有软件包，也不会修改网络、防火墙或 DNS 配置。**
+**此步骤只添加公钥、软件源地址并刷新软件包索引，不会安装、卸载或替换现有软件包，也不会修改网络、防火墙或 DNS 配置。**
 
 通过 SSH 登录路由器，执行：
 
@@ -58,14 +56,14 @@ grep -qxF "$REPO" /etc/apk/repositories.d/homeproxy-extended.list ||
 # 4. 更新软件包索引
 apk update
 
-# 5. 查询软件包，确认软件源已生效（不会安装软件）
+# 5. 查询软件包，确认软件源已生效（此步骤不会安装软件）
 apk search -x luci-app-homeproxy-extended
 apk search -x sing-box-extended
 ```
 
-如果 `apk update` 成功，且上述查询能够找到对应软件包，就表示软件源已添加成功。之后可在 LuCI **「系统 → 软件包」** 中刷新列表并搜索 `homeproxy-extended`。
+如果 `apk update` 成功，且上述查询能够找到对应软件包，就表示软件源已添加成功。之后可在 LuCI「系统 → 软件包」中刷新列表并搜索 `homeproxy-extended`。
 
-**重要：首次验证时不要直接安装软件包。** 请先检查下面的依赖和替换计划。
+**重要：首次验证时不要直接安装软件包。** 请先检查依赖关系及软件包替换计划。
 
 ### 安装前检查依赖与替换计划
 
@@ -85,14 +83,14 @@ apk add luci-app-homeproxy-extended
 
 > **迁移注意事项**
 >
-> - HomeProxy Extended 与原版 `luci-app-homeproxy` 使用部分相同的 LuCI 页面及配置路径，**不能同时安装**。
-> - 如果设备已安装原版 `luci-app-homeproxy`，请先备份配置，并检查模拟安装是否会移除或替换原版前端。
-> - 如果设备已安装普通版 `sing-box`，请特别检查模拟结果，确认内核包之间的冲突、替换或卸载计划。
-> - 在确认模拟结果之前，不要直接执行正式安装或卸载命令。
+> 1. HomeProxy Extended 与原版 `luci-app-homeproxy` 使用部分相同的 LuCI 页面及配置路径，**不能同时安装**。
+> 2. 如果设备已安装原版 `luci-app-homeproxy`，请先备份配置，并检查模拟安装是否会移除或替换原版前端。
+> 3. 如果设备已安装普通版 `sing-box`，请特别检查模拟结果，确认内核包之间的冲突、替换或卸载计划。
+> 4. 在确认模拟结果之前，不要直接执行正式安装或卸载命令。
 
 ### 移除软件源
 
-如需停止使用本软件源，可删除对应的软件源列表和公钥，再刷新索引：
+如需停止使用本软件源，可删除对应的软件源列表和公钥，再执行 `apk update`：
 
 ```sh
 rm -f /etc/apk/repositories.d/homeproxy-extended.list
@@ -110,6 +108,16 @@ apk update
 | **`sing-box-extended`** | 上游 sing-box-extended 核心，按设备架构提供 |
 
 前端与内核是 **两个独立 APK**，并非合并安装包。前端通过 APK 依赖声明关联 `sing-box-extended`，由包管理器自动处理依赖解析。
+
+### 使用说明与注意事项
+
+1. 请先确认设备运行 **OpenWrt 25.12.x**，并使用本软件源实际发布的 APK 架构；其他系统版本或架构请勿直接使用此索引。
+2. 按照上方“添加软件源”步骤导入签名公钥并配置软件源，然后更新 APK 索引。
+3. 这是由本仓库维护的**第三方软件源**，并非 OpenWrt 官方软件源。安装前请检查软件包版本、依赖关系及其对现有系统组件的影响。
+4. **前端与内核分开发布**：安装前端时由 APK 根据依赖关系解析内核包；如果设备已安装其他 sing-box 核心，请先核对包间冲突、替换关系和版本要求，不要直接覆盖现有可用环境。
+5. **签名公钥可以公开分发**；用于签名的私钥必须由仓库维护者妥善保管，**不得上传到仓库或公开分享**。
+
+> 软件包以本仓库 GitHub Pages 软件源中最近一次成功发布的签名索引为准；上游内核版本以本仓库工作流固定的 Release 版本为准。
 
 ## 一、 项目定位与维护范围
 
@@ -129,7 +137,8 @@ apk update
 | :--- | :--- |
 | **系统版本** | OpenWrt 25.12.x |
 | 包管理器 | APK（apk-tools 3） |
-| 内核软件包 | sing-box-extended |
+| 前端软件包 | `luci-app-homeproxy-extended` |
+| 内核软件包 | `sing-box-extended` |
 | **设备架构** | 以所选上游 Release 实际提供的 OpenWrt APK 资产为准 |
 | **软件源索引** | 每种受支持的内核架构对应独立目录及签名索引 |
 
@@ -156,7 +165,7 @@ apk --print-arch
 
 本仓库通过 GitHub Actions 构建 HomeProxy Extended 前端 APK，并从固定版本的 [sing-box-extended 上游 Release](https://github.com/shtorm-7/sing-box-extended/releases) 下载各架构内核 APK。
 
-### 发布工作流
+### 1. 发布工作流
 
 1. 构建 `luci-app-homeproxy-extended` 前端 APK。
 2. 下载指定上游 Release 的 OpenWrt 架构 APK。
@@ -165,7 +174,7 @@ apk --print-arch
 5. 生成并签名各架构的 `packages.adb` 索引。
 6. 将软件源、公钥及校验文件部署到 GitHub Pages。
 
-### 上游版本管理
+### 2. 上游版本管理
 
 上游内核版本由工作流参数固定。更新内核版本前，应完成配置格式兼容性检查、前端适配及构建验证。
 
@@ -178,8 +187,8 @@ apk --print-arch
 1. 打开 GitHub 仓库 **Settings → Pages**，将 **Build and deployment → Source** 设置为 **GitHub Actions**。
 2. 生成 P-256 ECDSA 私钥，并妥善保存在本地安全位置。
 3. 打开 **Settings → Secrets and variables → Actions**，创建 Repository secret：
-* **名称：** `APK_SIGN_KEY`
-* **值：** 完整的私钥 PEM 文件内容。
+   * **名称：** `APK_SIGN_KEY`
+   * **值：** 完整的私钥 PEM 文件内容。
 4. 确认私钥已安全备份。**不要将私钥提交到仓库。**
 
 工作流会从该 Secret 读取签名私钥，生成对应的公开密钥，并将签名索引和公钥部署到 GitHub Pages。首次发布可通过发布 GitHub Release，或在 Actions 中手动运行构建工作流并启用 `publish_feed` 完成。
