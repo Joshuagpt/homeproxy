@@ -3101,3 +3101,10 @@ msgstr "有效端口值"
 #: htdocs/luci-static/resources/homeproxy.js:328
 msgid "valid uuid"
 msgstr "有效 uuid"
+
+
+msgid "X-Padding Bytes"
+msgstr "X-Padding 字节数"
+
+msgid "XHTTP transport requires sing-box-extended."
+msgstr "XHTTP 传输需要使用 sing-box-extended 内核。"
