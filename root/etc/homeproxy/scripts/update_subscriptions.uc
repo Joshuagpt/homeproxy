@@ -350,7 +350,7 @@ function parse_uri(uri) {
 				tls_reality_short_id: params.sid,
 				tls_utls: sing_features.with_utls ? params.fp : null,
 				vless_flow: (params.security in ['tls', 'reality']) ? params.flow : null,
-				xhttp_mode: params.mode || 'stream-up'
+				xhttp_mode: (params.type === 'xhttp') ? (params.mode || 'stream-up') : null
 			};
 			switch(params.type) {
 			case 'grpc':
