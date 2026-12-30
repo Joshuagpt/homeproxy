@@ -282,7 +282,8 @@ function parseShareLink(uri, features) {
 				tls_reality_public_key: params.get('pbk') ? decodeURIComponent(params.get('pbk')) : null,
 				tls_reality_short_id: params.get('sid'),
 				tls_utls: features.with_utls ? params.get('fp') : null,
-				vless_flow: ['tls', 'reality'].includes(params.get('security')) ? params.get('flow') : null
+				vless_flow: ['tls', 'reality'].includes(params.get('security')) ? params.get('flow') : null,
+				xhttp_mode: params.get('mode') || 'stream-up'
 			};
 			switch (params.get('type')) {
 			case 'grpc':
@@ -296,6 +297,10 @@ function parseShareLink(uri, features) {
 				}
 				break;
 			case 'httpupgrade':
+				config.httpupgrade_host = params.get('host') ? decodeURIComponent(params.get('host')) : null;
+				config.http_path = params.get('path') ? decodeURIComponent(params.get('path')) : null;
+				break;
+			case 'xhttp':
 				config.httpupgrade_host = params.get('host') ? decodeURIComponent(params.get('host')) : null;
 				config.http_path = params.get('path') ? decodeURIComponent(params.get('path')) : null;
 				break;
@@ -778,6 +783,7 @@ function renderNodeSettings(section, data, features, main_node, routing_mode) {
 	o.value('httpupgrade', _('HTTPUpgrade'));
 	o.value('quic', _('QUIC'));
 	o.value('ws', _('WebSocket'));
+	o.value('xhttp', 'XHTTP');
 	o.depends('type', 'trojan');
 	o.depends('type', 'vless');
 	o.depends('type', 'vmess');
@@ -831,11 +837,13 @@ function renderNodeSettings(section, data, features, main_node, routing_mode) {
 	o = s.option(form.Value, 'httpupgrade_host', _('Host'));
 	o.datatype = 'hostname';
 	o.depends('transport', 'httpupgrade');
+	o.depends('transport', 'xhttp');
 	o.modalonly = true;
 
 	o = s.option(form.Value, 'http_path', _('Path'));
 	o.depends('transport', 'http');
 	o.depends('transport', 'httpupgrade');
+	o.depends('transport', 'xhttp');
 	o.modalonly = true;
 
 	o = s.option(form.Value, 'http_method', _('Method'));
@@ -860,6 +868,21 @@ function renderNodeSettings(section, data, features, main_node, routing_mode) {
 	o.depends({'transport': 'http', 'tls': '1'});
 	o.modalonly = true;
 	/* HTTP config end */
+
+	/* XHTTP config start */
+	o = s.option(form.ListValue, 'xhttp_mode', _('Mode'));
+	o.value('stream-up', 'stream-up');
+	o.value('packet-up', 'packet-up');
+	o.value('stream-one', 'stream-one');
+	o.default = 'stream-up';
+	o.depends('transport', 'xhttp');
+	o.modalonly = true;
+
+	o = s.option(form.Value, 'xhttp_padding_bytes', _('X-Padding Bytes'));
+	o.placeholder = '100-1000';
+	o.depends('transport', 'xhttp');
+	o.modalonly = true;
+	/* XHTTP config end */
 
 	/* WebSocket config start */
 	o = s.option(form.Value, 'ws_host', _('Host'));
