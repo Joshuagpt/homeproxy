@@ -1920,10 +1920,6 @@ msgstr "RCode"
 msgid "RDP"
 msgstr "RDP"
 
-#: htdocs/luci-static/resources/view/homeproxy/client.js:908
-msgid "RDRC timeout"
-msgstr "RDRC 超时"
-
 #: htdocs/luci-static/resources/view/homeproxy/node.js:1142
 #: htdocs/luci-static/resources/view/homeproxy/server.js:709
 msgid "REALITY"
@@ -2274,17 +2270,13 @@ msgid ""
 "commas."
 msgstr "指定需要被代理的目标端口。多个端口必须用逗号隔开。"
 
-#: htdocs/luci-static/resources/view/homeproxy/client.js:904
-msgid "Store RDRC"
-msgstr "存储 RDRC"
+#: htdocs/luci-static/resources/view/homeproxy/client.js:990
+msgid "Store DNS cache"
+msgstr "存储 DNS 缓存"
 
-#: htdocs/luci-static/resources/view/homeproxy/client.js:905
-msgid ""
-"Store rejected DNS response cache.<br/>The check results of <code>Address "
-"filter DNS rule items</code> will be cached until expiration."
-msgstr ""
-"存储被拒绝的 DNS 响应缓存。<br/><code>地址过滤 DNS 规则</code> 的检查结果将被"
-"缓存直到过期。"
+#: htdocs/luci-static/resources/view/homeproxy/client.js:991
+msgid "Persist the DNS response cache across service restarts."
+msgstr "在服务重启后保留 DNS 响应缓存。"
 
 #: htdocs/luci-static/resources/view/homeproxy/node.js:557
 #: htdocs/luci-static/resources/view/homeproxy/server.js:278
