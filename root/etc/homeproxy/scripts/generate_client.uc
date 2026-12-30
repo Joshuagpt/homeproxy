@@ -964,7 +964,7 @@ if (routing_mode in ['bypass_mainland_china', 'custom']) {
 	};
 }
 
-if (main_node in ['urltest', 'fallback']) {
+if (!isEmpty(main_node) && main_node in ['urltest', 'fallback']) {
 	if (!config.experimental)
 		config.experimental = {};
 	config.experimental.clash_api = {
