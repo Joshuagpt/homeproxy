@@ -283,7 +283,7 @@ function parseShareLink(uri, features) {
 				tls_reality_short_id: params.get('sid'),
 				tls_utls: features.with_utls ? params.get('fp') : null,
 				vless_flow: ['tls', 'reality'].includes(params.get('security')) ? params.get('flow') : null,
-				xhttp_mode: params.get('mode') || 'stream-up'
+				xhttp_mode: (params.get('type') === 'xhttp') ? (params.get('mode') || 'stream-up') : null
 			};
 			switch (params.get('type')) {
 			case 'grpc':
