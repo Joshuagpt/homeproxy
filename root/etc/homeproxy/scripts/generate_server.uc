@@ -173,7 +173,9 @@ uci.foreach(uciconfig, uciserver, (cfg) => {
 			early_data_header_name: cfg.websocket_early_data_header,
 			service_name: cfg.grpc_servicename,
 			idle_timeout: strToTime(cfg.http_idle_timeout),
-			ping_timeout: strToTime(cfg.http_ping_timeout)
+			ping_timeout: strToTime(cfg.http_ping_timeout),
+			mode: (cfg.transport === 'xhttp') ? (cfg.xhttp_mode || 'stream-up') : null,
+			x_padding_bytes: (cfg.transport === 'xhttp') ? cfg.xhttp_padding_bytes : null
 		} : null
 	});
 });
