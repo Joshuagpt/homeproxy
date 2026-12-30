@@ -54,7 +54,7 @@ function getWebsocketTransportPath(node) {
 
 function getWebsocketEarlyData(node) {
 	let value = node.websocket_early_data || '';
-	let legacy = value.match(/^(\d+)&(.+)$/);
+	let legacy = match(value, /^(\d+)&(.+)$/);
 
 	return legacy ? legacy[1] : value;
 }
