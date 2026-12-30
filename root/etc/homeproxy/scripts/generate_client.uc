@@ -635,9 +635,14 @@ if (!isEmpty(main_node)) {
 			extra: cfg.predefined_extra
 		};
 
+		if ((rule.action === 'route' || rule.action === 'evaluate') && isEmpty(rule.server)) {
+			warn(sprintf("homeproxy: DNS rule '%s' has no server configured, skipping it.", cfg['.name']));
+			return;
+		}
+
 		/* sing-box 1.14 requires response matching for legacy DNS address filters. */
 		const legacy_filter = !isEmpty(cfg.ip_cidr) || strToBool(cfg.ip_is_private) === true;
-		if (legacy_filter && !rule.match_response && cfg.action === 'route') {
+		if (legacy_filter && !rule.match_response && rule.action === 'route') {
 			const eval_tag = '_hp_eval_' + cfg['.name'];
 			const eval_rule = {
 				action: 'evaluate',
@@ -661,11 +666,6 @@ if (!isEmpty(main_node)) {
 		if (rule.match_response) {
 			rule.ip_cidr = cfg.ip_cidr;
 			rule.ip_is_private = strToBool(cfg.ip_is_private);
-		}
-
-		if ((rule.action === 'route' || rule.action === 'evaluate') && isEmpty(rule.server)) {
-			warn(sprintf("homeproxy: DNS rule '%s' has no server configured, skipping it.", cfg['.name']));
-			return;
 		}
 
 		push(builtin_dns_rules, rule);
