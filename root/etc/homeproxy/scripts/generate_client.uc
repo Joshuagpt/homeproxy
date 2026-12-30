@@ -968,7 +968,7 @@ if (main_node in ['urltest', 'fallback']) {
 	if (!config.experimental)
 		config.experimental = {};
 	config.experimental.clash_api = {
-		external_controller: '127.0.0.1:9090'
+		external_controller: '127.0.0.1:19090'
 	};
 }
 /* Experimental end */
