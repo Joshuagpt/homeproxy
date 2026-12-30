@@ -66,14 +66,14 @@ if [ "$PKG_MGR" == "apk" ]; then
 
 	cat > "$TEMP_DIR/post-install" <<EOF
 #!/bin/sh
-[ "${IPKG_NO_SCRIPT}" = "1" ] && exit 0
-[ -s "${IPKG_INSTROOT}/lib/functions.sh" ] || exit 0
-. "${IPKG_INSTROOT}/lib/functions.sh"
-export root="${IPKG_INSTROOT}"
+[ "\${IPKG_NO_SCRIPT}" = "1" ] && exit 0
+[ -s "\${IPKG_INSTROOT}/lib/functions.sh" ] || exit 0
+. "\${IPKG_INSTROOT}/lib/functions.sh"
+export root="\${IPKG_INSTROOT}"
 export pkgname="$PKG_NAME"
 add_group_and_user
 default_postinst
-[ -n "${IPKG_INSTROOT}" ] || {
+[ -n "\${IPKG_INSTROOT}" ] || {
 	rm -f /tmp/luci-indexcache.*
 	rm -rf /tmp/luci-modulecache/
 	killall -HUP rpcd 2>/dev/null
@@ -84,14 +84,14 @@ EOF
 	cat > "$TEMP_DIR/post-upgrade" <<EOF
 #!/bin/sh
 export PKG_UPGRADE=1
-[ "${IPKG_NO_SCRIPT}" = "1" ] && exit 0
-[ -s "${IPKG_INSTROOT}/lib/functions.sh" ] || exit 0
-. "${IPKG_INSTROOT}/lib/functions.sh"
-export root="${IPKG_INSTROOT}"
+[ "\${IPKG_NO_SCRIPT}" = "1" ] && exit 0
+[ -s "\${IPKG_INSTROOT}/lib/functions.sh" ] || exit 0
+. "\${IPKG_INSTROOT}/lib/functions.sh"
+export root="\${IPKG_INSTROOT}"
 export pkgname="$PKG_NAME"
 add_group_and_user
 default_postinst
-[ -n "${IPKG_INSTROOT}" ] || {
+[ -n "\${IPKG_INSTROOT}" ] || {
 	rm -f /tmp/luci-indexcache.*
 	rm -rf /tmp/luci-modulecache/
 	killall -HUP rpcd 2>/dev/null
@@ -101,9 +101,9 @@ EOF
 
 	cat > "$TEMP_DIR/pre-deinstall" <<EOF
 #!/bin/sh
-[ -s "${IPKG_INSTROOT}/lib/functions.sh" ] || exit 0
-. "${IPKG_INSTROOT}/lib/functions.sh"
-export root="${IPKG_INSTROOT}"
+[ -s "\${IPKG_INSTROOT}/lib/functions.sh" ] || exit 0
+. "\${IPKG_INSTROOT}/lib/functions.sh"
+export root="\${IPKG_INSTROOT}"
 export pkgname="$PKG_NAME"
 default_prerm
 EOF
@@ -148,16 +148,16 @@ EOF
 
 	cat > "$TEMP_PKG_DIR/CONTROL/postinst" <<'EOF'
 #!/bin/sh
-[ "${IPKG_NO_SCRIPT}" = "1" ] && exit 0
-[ -s "${IPKG_INSTROOT}/lib/functions.sh" ] || exit 0
-. "${IPKG_INSTROOT}/lib/functions.sh"
+[ "\${IPKG_NO_SCRIPT}" = "1" ] && exit 0
+[ -s "\${IPKG_INSTROOT}/lib/functions.sh" ] || exit 0
+. "\${IPKG_INSTROOT}/lib/functions.sh"
 default_postinst "$0" "$@"
 EOF
 	chmod 0755 "$TEMP_PKG_DIR/CONTROL/postinst"
 
 	cat > "$TEMP_PKG_DIR/CONTROL/postinst-pkg" <<EOF
 #!/bin/sh
-[ -n "${IPKG_INSTROOT}" ] || {
+[ -n "\${IPKG_INSTROOT}" ] || {
 	(. /etc/uci-defaults/$PKG_NAME) && rm -f /etc/uci-defaults/$PKG_NAME
 	rm -f /tmp/luci-indexcache
 	rm -rf /tmp/luci-modulecache/
@@ -168,8 +168,8 @@ EOF
 
 	cat > "$TEMP_PKG_DIR/CONTROL/prerm" <<'EOF'
 #!/bin/sh
-[ -s "${IPKG_INSTROOT}/lib/functions.sh" ] || exit 0
-. "${IPKG_INSTROOT}/lib/functions.sh"
+[ -s "\${IPKG_INSTROOT}/lib/functions.sh" ] || exit 0
+. "\${IPKG_INSTROOT}/lib/functions.sh"
 default_prerm "$0" "$@"
 EOF
 	chmod 0755 "$TEMP_PKG_DIR/CONTROL/prerm"
