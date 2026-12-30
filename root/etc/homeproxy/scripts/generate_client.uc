@@ -401,6 +401,24 @@ function get_resolver(cfg) {
 	}
 }
 
+function parse_headers(headers) {
+	if (isEmpty(headers))
+		return null;
+
+	if (type(headers) === 'object')
+		return headers;
+
+	const lines = (type(headers) === 'array') ? headers : [headers];
+	const out = {};
+	for (let line in lines) {
+		const pos = index(line, ':');
+		if (pos > 0)
+			out[trim(substr(line, 0, pos))] = trim(substr(line, pos + 1));
+	}
+
+	return isEmpty(out) ? null : out;
+}
+
 function get_ruleset(cfg) {
 	if (isEmpty(cfg))
 		return null;
@@ -581,7 +599,7 @@ if (!isEmpty(main_node)) {
 			server: cfg.server,
 			server_port: strToInt(cfg.server_port),
 			path: cfg.path,
-			headers: cfg.headers,
+			headers: parse_headers(cfg.headers),
 			tls: cfg.tls_sni ? {
 				enabled: true,
 				server_name: cfg.tls_sni
