@@ -4,17 +4,17 @@
 
 include $(TOPDIR)/rules.mk
 
-LUCI_TITLE:=The modern ImmortalWrt proxy platform for ARM64/AMD64
+LUCI_TITLE:=HomeProxy Extended - sing-box proxy platform
 LUCI_PKGARCH:=all
 LUCI_DEPENDS:= \
-	+sing-box \
+	+sing-box-extended \
 	+firewall4 \
 	+kmod-nft-tproxy \
 	+ucode-mod-digest
 
-PKG_NAME:=luci-app-homeproxy
+PKG_NAME:=luci-app-homeproxy-extended
 
-define Package/luci-app-homeproxy/conffiles
+define Package/luci-app-homeproxy-extended/conffiles
 /etc/config/homeproxy
 /etc/homeproxy/certs/
 /etc/homeproxy/ruleset/

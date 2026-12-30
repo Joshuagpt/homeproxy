@@ -1,70 +1,85 @@
-name: Build ipk for HomeProxy
+name: Build HomeProxy Extended and publish APK feed
 
 on:
   workflow_dispatch:
+    inputs:
+      upstream_ref:
+        description: "Pinned sing-box-extended upstream release tag"
+        required: true
+        default: "v1.14.10-extended-2.7.6"
+        type: string
+      publish_feed:
+        description: "Publish the signed OpenWrt 25.12 feed to GitHub Pages"
+        required: true
+        default: false
+        type: boolean
 
   push:
     branches:
-      - 'master'
-      - 'dev'
-      - 'feature/sing-box-extended-xhttp'
+      - master
+      - dev
+      - feature/sing-box-extended-xhttp
     paths:
       - 'htdocs/**'
       - 'po/**'
       - 'root/**'
       - 'Makefile'
       - '.github/**'
-      - '!.github/ISSUE_TEMPLATE/**'
+      - 'README'
 
   pull_request:
     branches:
-      - 'master'
-      - 'dev'
-    types:
-      - opened
-      - synchronize
-      - reopened
+      - master
+      - dev
     paths:
       - 'htdocs/**'
+      - 'po/**'
       - 'root/**'
       - 'Makefile'
       - '.github/**'
-      - '!.github/ISSUE_TEMPLATE/**'
+      - 'README'
 
   release:
     types:
       - published
 
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: homeproxy-feed-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   build:
     runs-on: ubuntu-latest
-
     steps:
-      - name: Checkout source tree
+      - name: Checkout source
         uses: actions/checkout@v6
 
-      - name: Checkout apk
+      - name: Checkout apk-tools 3
         uses: actions/checkout@v6
         with:
-          repository: 'alpinelinux/apk-tools'
-          path: 'apk-tools'
+          repository: alpinelinux/apk-tools
+          path: apk-tools
           fetch-depth: 0
-          ref: 'b5a31c0d865342ad80be10d68f1bb3d3ad9b0866'
+          ref: b5a31c0d865342ad80be10d68f1bb3d3ad9b0866
 
-      - name: Checkout po2lmo
+      - name: Checkout LuCI po2lmo
         uses: actions/checkout@v6
         with:
-          repository: 'openwrt/luci'
-          path: 'po2lmo'
-          sparse-checkout: 'modules/luci-base/src'
+          repository: openwrt/luci
+          path: po2lmo
+          sparse-checkout: modules/luci-base/src
 
-      - name: Setup dependencies
+      - name: Install build dependencies
         env:
           DEBIAN_FRONTEND: noninteractive
         run: |
-          sudo -E rm -rf /var/lib/man-db/auto-update
-          sudo -E apt-get update -qq
-          sudo -E apt-get install -y build-essential curl fakeroot libssl-dev lua5.1 meson ninja-build
+          sudo apt-get update -qq
+          sudo apt-get install -y build-essential curl fakeroot libssl-dev lua5.1 meson ninja-build
 
           pushd apk-tools
           meson setup build \
@@ -80,47 +95,185 @@ jobs:
             -Dtests=disabled \
             -Dcrypto_backend=openssl
           ninja -C build
-          sudo -E meson install -C build --strip
+          sudo meson install -C build --strip
           popd
 
           pushd po2lmo/modules/luci-base/src
           make po2lmo
-          sudo -E install -m0755 -s po2lmo /usr/local/bin/po2lmo
+          sudo install -m0755 -s po2lmo /usr/local/bin/po2lmo
           popd
 
-          curl -fLO "https://raw.githubusercontent.com/openwrt/openwrt/master/scripts/ipkg-build"
-          sudo install -m0755 ipkg-build /usr/local/bin/ipkg-build
-
-      - name: Build ipk file
+      - name: Build HomeProxy Extended APK
         run: |
+          set -euo pipefail
           pushd .github
           fakeroot bash build-ipk.sh apk "${{ github.event_name }}"
-          fakeroot bash build-ipk.sh ipk "${{ github.event_name }}"
-          echo "APK_ASSET_NAME=$(ls *.apk)" >> $GITHUB_ENV
-          echo "IPK_ASSET_NAME=$(ls *.ipk)" >> $GITHUB_ENV
+          echo "FRONTEND_APK=$(find . -maxdepth 1 -name 'luci-app-homeproxy-extended_*.apk' -print -quit)" >> "$GITHUB_ENV"
           popd
+          test -n "$FRONTEND_APK"
+          apk adbdump ".github/$FRONTEND_APK"
 
-      - name: Publishing APK files to GitHub Artifacts
+      - name: Upload frontend build artifact
+        if: github.event_name != 'release' && inputs.publish_feed != true
         uses: actions/upload-artifact@v7
-        if: github.event_name != 'release'
         with:
-          name: ${{ env.APK_ASSET_NAME }}
-          path: .github/${{ env.APK_ASSET_NAME }}
-          archive: false
+          name: homeproxy-extended-frontend
+          path: .github/luci-app-homeproxy-extended_*.apk
+          if-no-files-found: error
+          retention-days: 30
 
-      - name: Publishing IPK files to GitHub Artifacts
-        uses: actions/upload-artifact@v7
-        if: github.event_name != 'release'
-        with:
-          name: ${{ env.IPK_ASSET_NAME }}
-          path: .github/${{ env.IPK_ASSET_NAME }}
-          archive: false
+      - name: Prepare signed architecture feeds
+        if: github.event_name == 'release' || inputs.publish_feed == true
+        env:
+          APK_SIGN_KEY: ${{ secrets.APK_SIGN_KEY }}
+          GH_TOKEN: ${{ github.token }}
+          UPSTREAM_REF: ${{ inputs.upstream_ref || 'v1.14.10-extended-2.7.6' }}
+        run: |
+          set -euo pipefail
 
-      - name: Publishing to GitHub Releases
-        uses: svenstaro/upload-release-action@v2
+          if [ -z "${APK_SIGN_KEY:-}" ]; then
+            echo "::error::Missing repository Actions Secret APK_SIGN_KEY. Generate an OpenSSL EC private key and add its PEM contents as this secret."
+            exit 1
+          fi
+
+          mkdir -p "$RUNNER_TEMP/homeproxy-keys"
+          chmod 700 "$RUNNER_TEMP/homeproxy-keys"
+          printf '%s\n' "$APK_SIGN_KEY" > "$RUNNER_TEMP/homeproxy-keys/private.pem"
+          chmod 600 "$RUNNER_TEMP/homeproxy-keys/private.pem"
+          openssl pkey -in "$RUNNER_TEMP/homeproxy-keys/private.pem" -pubout -out public-key.pem
+          openssl pkey -in "$RUNNER_TEMP/homeproxy-keys/private.pem" -check -noout
+
+          mkdir -p public/openwrt-25.12
+          cp public-key.pem public/openwrt-25.12/public-key.pem
+
+          gh api "repos/shtorm-7/sing-box-extended/releases/tags/$UPSTREAM_REF" > "$RUNNER_TEMP/upstream-release.json"
+          UPSTREAM_VERSION="${UPSTREAM_REF#v}"
+          echo "Using upstream sing-box-extended $UPSTREAM_REF"
+
+          python3 - "$RUNNER_TEMP/upstream-release.json" "$RUNNER_TEMP/upstream-assets.tsv" <<'PY'
+          import json, re, sys
+          release = json.load(open(sys.argv[1], encoding="utf-8"))
+          rows = []
+          for asset in release.get("assets", []):
+              name = asset.get("name", "")
+              match = re.fullmatch(r"sing-box-extended_[^/]+_openwrt_(.+)\.apk", name)
+              if not match:
+                  continue
+              digest = asset.get("digest") or ""
+              if not digest.startswith("sha256:"):
+                  raise SystemExit(f"Missing SHA256 digest for upstream asset: {name}")
+              rows.append((match.group(1), name, asset["browser_download_url"], digest.split(":", 1)[1]))
+          if not rows:
+              raise SystemExit("No OpenWrt APK assets found in the selected upstream release")
+          with open(sys.argv[2], "w", encoding="utf-8") as out:
+              for row in sorted(rows):
+                  out.write("\t".join(row) + "\n")
+          print(f"Found {len(rows)} OpenWrt architecture packages")
+          PY
+
+          mkdir -p "$RUNNER_TEMP/feed"
+          frontend_src=".github/$FRONTEND_APK"
+          while IFS="$(printf '\t')" read -r arch asset_name url expected_sha; do
+            [ -n "$arch" ] || continue
+            arch_dir="$RUNNER_TEMP/feed/$arch"
+            mkdir -p "$arch_dir"
+
+            kernel_tmp="$RUNNER_TEMP/$asset_name"
+            curl --fail --location --retry 3 --retry-all-errors "$url" -o "$kernel_tmp"
+            actual_sha="$(sha256sum "$kernel_tmp" | awk '{print $1}')"
+            if [ "$actual_sha" != "$expected_sha" ]; then
+              echo "::error::SHA256 mismatch for $asset_name"
+              exit 1
+            fi
+
+            kernel_filename="$(apk --allow-untrusted adbdump "$kernel_tmp" | awk '
+              /^info:/ { in_info=1; next }
+              in_info && /^ / {
+                if ($1 == "name:") name=$2
+                if ($1 == "version:") version=$2
+              }
+              END { if (name && version) print name "-" version ".apk" }
+            ')"
+            if [ -z "$kernel_filename" ]; then
+              echo "::error::Could not read package name/version from $asset_name"
+              exit 1
+            fi
+            cp "$kernel_tmp" "$arch_dir/$kernel_filename"
+
+            frontend_filename="$(apk --allow-untrusted adbdump "$frontend_src" | awk '
+              /^info:/ { in_info=1; next }
+              in_info && /^ / {
+                if ($1 == "name:") name=$2
+                if ($1 == "version:") version=$2
+              }
+              END { if (name && version) print name "-" version ".apk" }
+            ')"
+            if [ -z "$frontend_filename" ]; then
+              echo "::error::Could not read frontend package name/version"
+              exit 1
+            fi
+            cp "$frontend_src" "$arch_dir/$frontend_filename"
+
+            (
+              cd "$arch_dir"
+              apk --allow-untrusted mkndx \
+                --sign-key "$RUNNER_TEMP/homeproxy-keys/private.pem" \
+                --description "HomeProxy Extended OpenWrt 25.12 $arch" \
+                --output packages.adb \
+                ./*.apk
+              test "$(head -c 4 packages.adb)" = "ADBd"
+            )
+            echo "Prepared $arch"
+          done < "$RUNNER_TEMP/upstream-assets.tsv"
+
+          cp "$RUNNER_TEMP/homeproxy-keys/private.pem" "$RUNNER_TEMP/private-key.pem"
+          rm -f "$RUNNER_TEMP/homeproxy-keys/private.pem"
+          find "$RUNNER_TEMP/feed" -mindepth 1 -maxdepth 1 -type d -print0 | while IFS= read -r -d '' dir; do
+            mkdir -p "public/openwrt-25.12/$(basename "$dir")"
+            cp "$dir"/*.apk "$dir/packages.adb" "public/openwrt-25.12/$(basename "$dir")/"
+          done
+          (
+            cd public
+            find openwrt-25.12 -type f -name '*.apk' -print0 | sort -z | xargs -0 sha256sum > openwrt-25.12/SHA256SUMS
+          )
+          rm -f "$RUNNER_TEMP/private-key.pem"
+
+          cat > public/index.html <<'EOF'
+          <!doctype html>
+          <html lang="en"><meta charset="utf-8"><title>HomeProxy Extended APK feed</title>
+          <h1>HomeProxy Extended</h1>
+          <p>OpenWrt 25.12 APK repository. Select the architecture reported by <code>apk --print-arch</code>.</p>
+          <p><a href="openwrt-25.12/public-key.pem">APK repository public signing key</a></p>
+          <p>Repository URL: <code>https://joshuagpt.github.io/homeproxy/openwrt-25.12/ARCH/packages.adb</code></p>
+          </html>
+          EOF
+
+      - name: Upload package and checksums to GitHub Release
         if: github.event_name == 'release'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release upload "$GITHUB_REF_NAME" \
+            .github/luci-app-homeproxy-extended_*.apk \
+            public/openwrt-25.12/public-key.pem \
+            public/openwrt-25.12/SHA256SUMS \
+            --clobber
+
+      - name: Upload GitHub Pages artifact
+        if: github.event_name == 'release' || inputs.publish_feed == true
+        uses: actions/upload-pages-artifact@v4
         with:
-          repo_token: ${{ github.token }}
-          file: .github/luci-app-homeproxy_*.*
-          file_glob: true
-          tag: ${{ github.ref }}
+          path: public
+
+  deploy:
+    if: github.event_name == 'release' || inputs.publish_feed == true
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy signed APK feed
+        id: deployment
+        uses: actions/deploy-pages@v4

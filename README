@@ -1,5 +1,43 @@
-TODO:
-- Subscription page slow response with a large number of nodes
-- Refactor nft rules
-- Move ACL settings to a dedicated page
-- Any other improvements
+# HomeProxy Extended
+
+HomeProxy Extended is a maintained LuCI frontend for sing-box-extended.
+
+- LuCI interface, configuration generation, RPC integration and Simplified Chinese translation are maintained in this repository.
+- The sing-box-extended core is downloaded from the upstream `shtorm-7/sing-box-extended` release. It is not rebuilt or forked here.
+- The OpenWrt 25.12 feed contains one `all/noarch` frontend package and the upstream kernel package for each architecture published by upstream.
+- The frontend package is named `luci-app-homeproxy-extended` to avoid colliding with the distribution's `luci-app-homeproxy`.
+
+## Install on OpenWrt 25.12
+
+First install the repository signing key, then add the architecture-specific APK index:
+
+```sh
+mkdir -p /etc/apk/keys /etc/apk/repositories.d
+wget -O /etc/apk/keys/homeproxy-extended-repo.pem \
+  https://joshuagpt.github.io/homeproxy/openwrt-25.12/public-key.pem
+
+ARCH="$(apk --print-arch)"
+echo "https://joshuagpt.github.io/homeproxy/openwrt-25.12/$ARCH/packages.adb" \
+  > /etc/apk/repositories.d/homeproxy-extended.list
+
+apk update
+apk add luci-app-homeproxy-extended
+```
+
+Keep the official OpenWrt repositories enabled; they provide system dependencies such as firewall4 and kernel modules.
+
+The package manager installs the matching `sing-box-extended` package automatically. The frontend package conflicts with and replaces the distribution's `luci-app-homeproxy`, because both frontends own the same LuCI and configuration paths.
+
+## Supported architectures
+
+The architecture list is generated from the selected upstream sing-box-extended release assets. Unsupported architectures are not published with an empty or fabricated package index.
+
+## Signing
+
+The repository index is signed with the private key stored only in the GitHub Actions secret `APK_SIGN_KEY`. The corresponding public key is published as `openwrt-25.12/public-key.pem`. Never commit the private key to this repository.
+
+## Release process
+
+A published GitHub Release builds the frontend, downloads the pinned upstream release, verifies each upstream asset against its GitHub SHA256 digest, creates one signed `packages.adb` index per supported architecture, and deploys the feed to GitHub Pages.
+
+The upstream tag is deliberately pinned in the workflow. Update it only after configuration compatibility checks pass.
