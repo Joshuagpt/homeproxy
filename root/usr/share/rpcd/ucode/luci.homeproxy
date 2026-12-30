@@ -121,6 +121,34 @@ const methods = {
 		}
 	},
 
+	outbound_delay: {
+		args: { tag: 'tag' },
+		call: function(req) {
+			const tag = req.args?.tag;
+			if (type(tag) !== 'string' || !match(tag, /^cfg-[A-Za-z0-9_]+-out$/))
+				return { delay: -1, error: 'illegal outbound tag' };
+
+			const node = tag.slice(4, -4);
+			const config = cursor();
+			config.load('homeproxy');
+			if (isEmpty(config.get('homeproxy', node, 'type')))
+				return { delay: -1, error: 'unknown outbound' };
+
+			const url = 'http://127.0.0.1:9090/proxies/' + tag + '/delay?timeout=5000&url=https%3A%2F%2Fwww.gstatic.com%2Fgenerate_204';
+			const fd = popen('/usr/bin/wget -qO- --timeout=8 --tries=1 ' + shellquote(url) + ' 2>/dev/null');
+			if (!fd)
+				return { delay: -1, error: 'API unavailable' };
+
+			let output = '';
+			for (let line = fd.read('line'); length(line); line = fd.read('line'))
+				output += line;
+			fd.close();
+
+			const result = match(output, /"delay"\\s*:\\s*(\\d+)/);
+			return result ? { delay: int(result[1]) } : { delay: -1, error: 'probe failed' };
+		}
+	},
+
 	connection_check: {
 		args: { site: 'site' },
 		call: function(req) {
