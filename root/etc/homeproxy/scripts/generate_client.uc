@@ -658,19 +658,28 @@ config.outbounds = [
 if (!isEmpty(main_node)) {
 	let urltest_nodes = [];
 
-	if (main_node === 'urltest') {
+	if (main_node === 'urltest' || main_node === 'fallback') {
 		const main_urltest_nodes = uci.get(uciconfig, ucimain, 'main_urltest_nodes') || [];
 		const main_urltest_interval = uci.get(uciconfig, ucimain, 'main_urltest_interval');
-		const main_urltest_tolerance = uci.get(uciconfig, ucimain, 'main_urltest_tolerance');
 
-		push(config.outbounds, {
-			type: 'urltest',
-			tag: 'main-out',
-			outbounds: map(main_urltest_nodes, (k) => `cfg-${k}-out`),
-			interval: strToTime(main_urltest_interval),
-			tolerance: strToInt(main_urltest_tolerance),
-			idle_timeout: (strToInt(main_urltest_interval) > 1800) ? `${main_urltest_interval * 2}s` : null,
-		});
+		if (main_node === 'fallback') {
+			push(config.outbounds, {
+				type: 'fallback',
+				tag: 'main-out',
+				outbounds: map(main_urltest_nodes, (k) => `cfg-${k}-out`),
+				blacklist_timeout: strToTime(main_urltest_interval)
+			});
+		} else {
+			const main_urltest_tolerance = uci.get(uciconfig, ucimain, 'main_urltest_tolerance');
+			push(config.outbounds, {
+				type: 'urltest',
+				tag: 'main-out',
+				outbounds: map(main_urltest_nodes, (k) => `cfg-${k}-out`),
+				interval: strToTime(main_urltest_interval),
+				tolerance: strToInt(main_urltest_tolerance),
+				idle_timeout: (strToInt(main_urltest_interval) > 1800) ? `${main_urltest_interval * 2}s` : null,
+			});
+		}
 		urltest_nodes = main_urltest_nodes;
 	} else {
 		const main_node_cfg = uci.get_all(uciconfig, main_node) || {};
