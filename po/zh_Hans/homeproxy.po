@@ -3113,3 +3113,9 @@ msgstr "超时"
 
 msgid "The test interval in seconds. For Fallback, it controls how long a failed node is skipped."
 msgstr "测试间隔时间（单位：秒）。Fallback 模式下，此参数用于设置故障节点被暂时跳过的时长。"
+
+msgid "Advanced XHTTP options (JSON)"
+msgstr "高级 XHTTP 参数（JSON）"
+
+msgid "Optional sing-box-extended XHTTP transport fields as a JSON object. Imported VLESS XHTTP links may provide these through the extra parameter. Values here override the corresponding basic fields."
+msgstr "可选的 sing-box-extended XHTTP 传输参数，使用 JSON 对象填写。导入的 VLESS XHTTP 分享链接也可通过 extra 参数携带这些内容。此处的值会覆盖对应的基础字段。"
