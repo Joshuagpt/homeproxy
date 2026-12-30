@@ -136,12 +136,24 @@ jobs:
           set -euo pipefail
           APK="$(find dist -maxdepth 1 -name 'sing-box-extended_*.apk' -print -quit)"
           test -n "$APK"
-          apk info --package-info --root / --keys-dir /etc/apk/keys "$APK" || true
-          "$RUNNER_TEMP/apk-bin/apk" info --package-info "$APK"
-          "$RUNNER_TEMP/apk-bin/apk" info --contents "$APK" | grep -E 'usr/bin/sing-box$'
-          mkdir -p dist/extracted
-          tar -xzf "$APK" -C dist/extracted 2>/dev/null || true
-          find dist/extracted -type f -name sing-box -exec file {} \; -exec readelf -h {} \; | grep -E 'ELF|AArch64' || true
+
+          # APKv3 is an ADB container, not a gzip/tar archive. Validate it by
+          # installing into an isolated temporary root with apk-tools 3.
+          VERIFY_ROOT="$RUNNER_TEMP/apk-verify-root"
+          mkdir -p "$VERIFY_ROOT/etc/apk"
+          printf '%s\\n' 'aarch64_cortex-a53' > "$VERIFY_ROOT/etc/apk/arch"
+
+          "$RUNNER_TEMP/apk-bin/apk" \\
+            --root "$VERIFY_ROOT" \\
+            --initdb \\
+            --allow-untrusted \\
+            --no-network \\
+            add --no-scripts --no-commit-hooks --no-deps "$APK"
+
+          test -x "$VERIFY_ROOT/usr/bin/sing-box"
+          file "$VERIFY_ROOT/usr/bin/sing-box"
+          readelf -h "$VERIFY_ROOT/usr/bin/sing-box" | grep -q 'Machine:.*AArch64'
+          "$VERIFY_ROOT/usr/bin/sing-box" version
 
       - name: Upload OpenWrt APK
         uses: actions/upload-artifact@v7
