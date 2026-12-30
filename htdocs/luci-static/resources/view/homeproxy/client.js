@@ -196,13 +196,18 @@ return view.extend({
 						return;
 					inFlight = true;
 					lastTest = now;
-					return Promise.all(tags.map((tag) => callOutboundDelay('cfg-' + tag + '-out').then((res) => [tag, Number.isInteger(res.delay) ? res.delay : -1]).catch(() => [tag, -1])))
-					.then((values) => {
-						delayResults = {};
-						values.forEach(([tag, delay]) => delayResults[tag] = delay);
-						updateDelayLabels(delayResults);
-					})
-					.finally(() => inFlight = false);
+					delayResults = {};
+					updateDelayLabels(delayResults);
+					const testBatch = (offset) => {
+						const batch = tags.slice(offset, offset + 3);
+						return Promise.all(batch.map((tag) => callOutboundDelay('cfg-' + tag + '-out').then((res) => [tag, Number.isInteger(res.delay) ? res.delay : -1]).catch(() => [tag, -1])))
+						.then((values) => {
+							values.forEach(([tag, delay]) => delayResults[tag] = delay);
+							updateDelayLabels(delayResults);
+							return offset + 3 < tags.length ? testBatch(offset + 3) : null;
+						});
+					};
+					return testBatch(0).finally(() => inFlight = false);
 				});
 			});
 			widget.addEventListener('cbi-dynlist-change', () => updateDelayLabels(delayResults));
