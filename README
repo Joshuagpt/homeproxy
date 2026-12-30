@@ -31,7 +31,12 @@ The package manager installs the matching `sing-box-extended` package automatica
 If the distribution's `luci-app-homeproxy` is already installed, remove that frontend first, then install this one. The existing `/etc/config/homeproxy` configuration is retained:
 
 ```sh
-apk del luci-app-homeproxy
+if apk info -e luci-app-homeproxy >/dev/null 2>&1; then
+  apk del luci-app-homeproxy
+fi
+if apk info -e sing-box >/dev/null 2>&1; then
+  apk del sing-box
+fi
 apk add luci-app-homeproxy-extended
 ```
 
