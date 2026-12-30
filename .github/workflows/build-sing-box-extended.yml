@@ -30,7 +30,7 @@ jobs:
           set -euo pipefail
           REF="${{ inputs.upstream_ref || 'latest' }}"
           if [ "$REF" = "latest" ]; then
-            TAG="$(curl -fsSL https://api.github.com/repos/shtorm-7/sing-box-extended/releases/latest | jq -r .tag_name)"
+            TAG="$(git ls-remote --tags --refs https://github.com/shtorm-7/sing-box-extended.git 'v*' | awk '{ sub("refs/tags/", "", $2); print $2 }' | sort -V | tail -n 1)"
           else
             TAG="$REF"
           fi
