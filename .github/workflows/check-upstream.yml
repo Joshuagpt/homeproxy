@@ -42,7 +42,73 @@ jobs:
           import sys
 
           content = Path(sys.argv[1]).read_text(encoding="utf-8")
-          match = re.search(r'(?m)^\\s*default:\\s*"([^"]+)"\\s*
+          match = re.search(r'(?m)^\s*default:\s*"([^"]+)"\s*
+          if not match:
+              raise SystemExit("Could not find the pinned upstream_ref default in build-ipk.yml")
+          print(match.group(1))
+          PY
+          )"
+
+          echo "Currently pinned release: $PINNED_TAG"
+          if [ "$LATEST_TAG" = "$PINNED_TAG" ]; then
+            echo "HomeProxy Extended is already pinned to the latest upstream release."
+            exit 0
+          fi
+
+          RUN_TITLE="Validate HomeProxy Extended ($LATEST_TAG)"
+          RUNS="$(gh api "repos/$REPOSITORY/actions/workflows/build-ipk.yml/runs?branch=$DEFAULT_BRANCH&per_page=100")"
+          if jq -e --arg title "$RUN_TITLE" '
+            any(.workflow_runs[];
+              .display_title == $title and
+              (.status == "in_progress" or (.status == "completed" and .conclusion == "success"))
+            )
+          ' <<< "$RUNS" >/dev/null; then
+            echo "Validation for $LATEST_TAG is already running or has succeeded."
+            exit 0
+          fi
+
+          echo "A newer upstream release was found. Dispatching a validation-only build."
+          gh workflow run build-ipk.yml \
+            --repo "$REPOSITORY" \
+            --ref "$DEFAULT_BRANCH" \
+            -f "upstream_ref=$LATEST_TAG" \
+            -f "publish_feed=false"
+
+          echo "Dispatched validation for $LATEST_TAG. No APK feed or GitHub Release will be published."
+, content)
+          if not match:
+              raise SystemExit("Could not find the pinned upstream_ref default in build-ipk.yml")
+          print(match.group(1))
+          PY
+          )"
+
+          echo "Currently pinned release: $PINNED_TAG"
+          if [ "$LATEST_TAG" = "$PINNED_TAG" ]; then
+            echo "HomeProxy Extended is already pinned to the latest upstream release."
+            exit 0
+          fi
+
+          RUN_TITLE="Validate HomeProxy Extended ($LATEST_TAG)"
+          RUNS="$(gh api "repos/$REPOSITORY/actions/workflows/build-ipk.yml/runs?branch=$DEFAULT_BRANCH&per_page=100")"
+          if jq -e --arg title "$RUN_TITLE" '
+            any(.workflow_runs[];
+              .display_title == $title and
+              (.status == "in_progress" or (.status == "completed" and .conclusion == "success"))
+            )
+          ' <<< "$RUNS" >/dev/null; then
+            echo "Validation for $LATEST_TAG is already running or has succeeded."
+            exit 0
+          fi
+
+          echo "A newer upstream release was found. Dispatching a validation-only build."
+          gh workflow run build-ipk.yml \
+            --repo "$REPOSITORY" \
+            --ref "$DEFAULT_BRANCH" \
+            -f "upstream_ref=$LATEST_TAG" \
+            -f "publish_feed=false"
+
+          echo "Dispatched validation for $LATEST_TAG. No APK feed or GitHub Release will be published."
+, content)
           if not match:
               raise SystemExit("Could not find the pinned upstream_ref default in build-ipk.yml")
           print(match.group(1))
