@@ -89,7 +89,22 @@ jobs:
             -keyout "$RUNNER_TEMP/xhttp-test.key" \
             -out "$RUNNER_TEMP/xhttp-test.crt" \
             -subj "/CN=example.com" -days 1
-          sed -i "/\"server_name\": \"example.com\",/a\\        \"certificate_path\": \"$RUNNER_TEMP/xhttp-test.crt\",\\n        \"key_path\": \"$RUNNER_TEMP/xhttp-test.key\"," examples/xhttp/server.json
+          python3 - "$RUNNER_TEMP" <<'PY'
+          from pathlib import Path
+          import sys
+
+          cert_dir = sys.argv[1]
+          path = Path("examples/xhttp/server.json")
+          content = path.read_text()
+          needle = '"server_name": "example.com",'
+          replacement = needle + (
+              '\\n        "certificate_path": "' + cert_dir + '/xhttp-test.crt",' +
+              '\\n        "key_path": "' + cert_dir + '/xhttp-test.key",'
+          )
+          if needle not in content:
+              raise SystemExit("Could not find server TLS server_name in XHTTP example")
+          path.write_text(content.replace(needle, replacement, 1))
+          PY
           ./dist/sing-box-host check -c examples/xhttp/server.json
 
       - name: Install apk-tools
