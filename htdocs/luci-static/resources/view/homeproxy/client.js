@@ -205,7 +205,7 @@ return view.extend({
 		};
 
 		o = s.taboption('routing', form.Value, 'main_urltest_interval', _('Test interval'),
-			_('The test interval in seconds.'));
+			_('The test interval in seconds. For Fallback, it controls how long a failed node is skipped.'));
 		o.datatype = 'uinteger';
 		o.placeholder = '180';
 		o.depends('main_node', 'urltest');
