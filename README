@@ -1,4 +1,4 @@
-# HomeProxy Extended
+# HomeProxy Extended (`homeproxy-extended`)
 
 面向现代 **OpenWrt 25.12** 的 sing-box 图形管理界面，基于 HomeProxy LuCI 前端进行扩展，适配上游 **[sing-box-extended](https://github.com/shtorm-7/sing-box-extended)** 内核。
 
