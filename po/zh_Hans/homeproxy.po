@@ -1291,8 +1291,8 @@ msgstr "分配给接口的 IP（v4 或 v6）地址前缀列表。"
 #: htdocs/luci-static/resources/view/homeproxy/client.js:132
 #: htdocs/luci-static/resources/view/homeproxy/client.js:161
 #: htdocs/luci-static/resources/view/homeproxy/client.js:492
-msgid "List of nodes to test."
-msgstr "要测试的节点列表。"
+msgid "Ordered list of nodes used by URLTest or Fallback."
+msgstr "供 URLTest 或 Fallback 使用的有序节点列表。"
 
 #: htdocs/luci-static/resources/view/homeproxy/node.js:1036
 #: htdocs/luci-static/resources/view/homeproxy/server.js:566
@@ -3120,3 +3120,6 @@ msgstr "超时"
 
 msgid "The test interval in seconds. For Fallback, it controls how long a failed node is skipped."
 msgstr "测试间隔时间（单位：秒）。Fallback 模式下，此参数用于设置故障节点被暂时跳过的时长。"
+
+msgid "Ordered list of nodes used by URLTest or Fallback."
+msgstr "供 URLTest 或 Fallback 使用的有序节点列表。"
