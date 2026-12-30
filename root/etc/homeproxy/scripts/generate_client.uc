@@ -1050,7 +1050,7 @@ if (!isEmpty(main_node)) {
 
 	const final_outbound = get_outbound(default_outbound);
 	if (final_outbound === 'block-out') {
-		config.route.rules.push({ action: 'reject' });
+		push(config.route.rules, { action: 'reject' });
 		config.route.final = 'direct-out';
 	} else {
 		config.route.final = final_outbound;
