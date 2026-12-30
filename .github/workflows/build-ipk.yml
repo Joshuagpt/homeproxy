@@ -294,7 +294,7 @@ jobs:
           rm -rf "$RUNNER_TEMP/smoke-keys" "$RUNNER_TEMP/smoke-feed"
 
       - name: Upload frontend build artifact
-        if: github.event_name != 'release' && inputs.publish_feed != true
+        if: github.event_name != 'release' && github.event_name != 'push' && inputs.publish_feed != true
         uses: actions/upload-artifact@v7
         with:
           name: homeproxy-extended-frontend
@@ -303,7 +303,7 @@ jobs:
           retention-days: 30
 
       - name: Prepare signed architecture feeds
-        if: github.event_name == 'release' || inputs.publish_feed == true
+        if: github.event_name == 'release' || github.event_name == 'push' || inputs.publish_feed == true
         env:
           APK_SIGN_KEY: ${{ secrets.APK_SIGN_KEY }}
           GH_TOKEN: ${{ github.token }}
@@ -451,7 +451,7 @@ jobs:
             --clobber
 
       - name: Upload GitHub Pages artifact
-        if: github.event_name == 'release' || inputs.publish_feed == true
+        if: github.event_name == 'release' || github.event_name == 'push' || inputs.publish_feed == true
         uses: actions/upload-pages-artifact@v4
         with:
           path: public
