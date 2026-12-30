@@ -313,6 +313,14 @@ jobs:
             cd public
             find openwrt-25.12 -type f -name '*.apk' -print0 | sort -z | xargs -0 sha256sum > openwrt-25.12/SHA256SUMS
           )
+          printf '%s\\n' "$UPSTREAM_REF" > public/openwrt-25.12/upstream-version.txt
+          FEED_BYTES="$(du -sb public | awk '{print $1}')"
+          echo "Generated feed size: $FEED_BYTES bytes"
+          if [ "$FEED_BYTES" -gt 980000000 ]; then
+            echo "::error::Feed exceeds the 980 MB safety limit for GitHub Pages. Reduce the published architecture set or use external package hosting."
+            exit 1
+          fi
+
           cat > public/index.html <<'EOF'
           <!doctype html>
           <html lang="en"><meta charset="utf-8"><title>HomeProxy Extended APK feed</title>
