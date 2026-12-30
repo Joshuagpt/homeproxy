@@ -117,7 +117,6 @@ EOF
 		--info "url:https://github.com/Joshuagpt/homeproxy" \
 		--info "maintainer:Joshuagpt" \
 		--info "provides:" \
-		--info "conflicts:luci-app-homeproxy" \
 		--info "replaces:luci-app-homeproxy" \
 		--script "post-install:$TEMP_DIR/post-install" \
 		--script "post-upgrade:$TEMP_DIR/post-upgrade" \
