@@ -1,0 +1,117 @@
+name: Fix truncated build-ipk.yml
+
+on:
+  workflow_dispatch: {}
+  push:
+    paths:
+      - '.github/workflows/fix-build-ipk.yml'
+
+permissions:
+  contents: write
+  actions: write
+
+jobs:
+  restore:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: homeproxy-extended
+          fetch-depth: 0
+
+      - name: Restore full workflow from last good commit and apply CI triggers patch
+        run: |
+          set -euo pipefail
+          # Last known complete build-ipk.yml before truncation
+          git show db1fc9faa2fff0f0df7c9efce19ad7ff2f6cb153:.github/workflows/build-ipk.yml \
+            > .github/workflows/build-ipk.yml
+
+          python3 <<'PY'
+          from pathlib import Path
+          path = Path('.github/workflows/build-ipk.yml')
+          text = path.read_text()
+          old_push = """  push:
+    branches:
+      - master
+      - dev
+      - homeproxy-extended
+    paths:
+      - 'htdocs/**'
+      - 'po/**'
+      - 'root/**'
+      - 'Makefile'
+      - '.github/**'
+      - 'README.md'
+
+  pull_request:
+    branches:
+      - master
+      - dev
+      - homeproxy-extended
+    paths:
+      - 'htdocs/**'
+      - 'po/**'
+      - 'root/**'
+      - 'Makefile'
+      - '.github/**'
+      - 'README.md'
+"""
+          new_push = """  push:
+    branches:
+      - master
+      - dev
+      - homeproxy-extended
+    paths:
+      - 'htdocs/**'
+      - 'po/**'
+      - 'root/**'
+      - 'Makefile'
+      # Intentionally omit .github/** and README.md so CI/docs-only
+      # commits do not trigger a full APK validation build.
+
+  pull_request:
+    branches:
+      - master
+      - dev
+      - homeproxy-extended
+    paths:
+      - 'htdocs/**'
+      - 'po/**'
+      - 'root/**'
+      - 'Makefile'
+"""
+          if old_push not in text:
+              raise SystemExit('expected push/PR paths block not found')
+          text = text.replace(old_push, new_push, 1)
+          old_conc = """concurrency:
+  group: homeproxy-feed-${{ github.ref }}
+  cancel-in-progress: false
+"""
+          new_conc = """concurrency:
+  group: homeproxy-feed-${{ github.ref }}
+  # Cancel superseded runs on the same ref (dev churn); release/manual still complete.
+  cancel-in-progress: true
+"""
+          if old_conc not in text:
+              raise SystemExit('expected concurrency block not found')
+          text = text.replace(old_conc, new_conc, 1)
+          path.write_text(text)
+          print('patched ok', path.stat().st_size)
+          PY
+
+          # Remove this one-shot workflow and the earlier restore workflow
+          rm -f .github/workflows/fix-build-ipk.yml
+          rm -f .github/workflows/restore-generate-client.yml
+
+      - name: Commit and push
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A .github/workflows/
+          if git diff --cached --quiet; then
+            echo 'No changes'
+            exit 0
+          fi
+          git commit -m "ci: restore full build-ipk.yml; reduce push triggers; remove one-shot workflows"
+          git push origin HEAD:homeproxy-extended
