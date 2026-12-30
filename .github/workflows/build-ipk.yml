@@ -108,7 +108,7 @@ jobs:
           set -euo pipefail
           pushd .github
           fakeroot bash build-ipk.sh apk "${{ github.event_name }}"
-          FRONTEND_APK="$(find . -maxdepth 1 -name 'luci-app-homeproxy-extended_*.apk' -print -quit)"
+          FRONTEND_APK="$(find . -maxdepth 1 -name 'luci-app-homeproxy-extended_*.apk' -printf '%f' -quit)"
           test -n "$FRONTEND_APK"
           echo "FRONTEND_APK=$FRONTEND_APK" >> "$GITHUB_ENV"
           popd
@@ -119,7 +119,7 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: homeproxy-extended-frontend
-          path: .github/luci-app-homeproxy-extended_*.apk
+          path: .github/${{ env.FRONTEND_APK }}
           if-no-files-found: error
           retention-days: 30
 
