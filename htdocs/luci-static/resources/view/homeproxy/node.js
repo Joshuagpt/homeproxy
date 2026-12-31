@@ -18,7 +18,7 @@
 const callNodeDelay = rpc.declare({
 	object: 'luci.homeproxy',
 	method: 'node_delay',
-	params: ['nodes'],
+	params: ['nodes', 'mode'],
 	expect: { '': {} }
 });
 
@@ -76,7 +76,7 @@ function testNodeDelays(section_ids, trigger_btn) {
 		updateNodeDelayLabel(section_id);
 	});
 
-	return callNodeDelay(section_ids.join(',')).then((res) => {
+	return callNodeDelay(section_ids.join(','), 'light').then((res) => {
 		if (res?.error) {
 			ui.addNotification(null, E('p', _('Node delay test failed: %s').format(res.error)));
 		} else {
