@@ -1036,6 +1036,14 @@ config.dns = {
 	client_subnet: dns_client_subnet
 };
 
+/* dns.strategy only affects internal resolution; the DNS inbound
+ * still answers AAAA to LAN clients, which then prefer IPv6
+ * destinations that IPv4-only node egress cannot reach. */
+if (dns_default_strategy === 'ipv4_only')
+	push(config.dns.rules, { query_type: [28], action: 'reject' });
+else if (dns_default_strategy === 'ipv6_only')
+	push(config.dns.rules, { query_type: [1], action: 'reject' });
+
 if (!isEmpty(main_node)) {
 	/* Main DNS */
 	push(config.dns.servers, {
