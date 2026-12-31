@@ -190,7 +190,7 @@ const methods = {
 	node_delay: {
 		args: { nodes: 'nodes' },
 		call: function(req) {
-			const nodes = split(req.args?.nodes || '', ',');
+			let nodes = split(req.args?.nodes || '', ',');
 			if (!length(nodes) || length(nodes) > 128)
 				return { error: 'illegal node list' };
 
@@ -215,6 +215,36 @@ const methods = {
 			let error = null;
 
 			try {
+				/* Warm path: nodes already in the running config are
+				   probed through the main Clash API (live core, warm
+				   connections, like mihomo/nikki). Remaining nodes fall
+				   through to the temporary instance below. */
+				if (system('pidof sing-box >/dev/null 2>&1') === 0) {
+					for (let round = 0; round < 2; round++) {
+						let probe = 'rm -rf ' + resdir + '; mkdir -p ' + resdir + '; i=0;';
+						for (let node in nodes) {
+							const url = 'http://127.0.0.1:19090/proxies/cfg-' + node +
+								'-out/delay?timeout=5000&url=http%3A%2F%2Fwww.gstatic.com%2Fgenerate_204';
+							probe += ' /usr/bin/wget -qT8 -O ' + resdir + '/' + node + ' ' +
+								shellquote(url) + ' 2>/dev/null & i=$((i+1));' +
+								' [ $((i % 4)) -eq 0 ] && wait;';
+						}
+						probe += ' wait';
+						system(probe);
+						for (let node in nodes) {
+							const output = readfile(resdir + '/' + node) || '';
+							const delay = match(output, /"delay"\s*:\s*(\d+)/);
+							if (delay) {
+								const cur = int(delay[1]);
+								if (!results[node] || cur < results[node].delay)
+									results[node] = { delay: cur };
+							}
+						}
+					}
+					nodes = filter(nodes, (node) => !results[node]);
+				}
+				if (length(nodes)) {
+
 				const errlog = RUN_DIR + '/node-test.err';
 				const gen = system('HP_NODE_TEST_PORT=' + port +
 					' HP_NODE_TEST_OUTPUT=' + shellquote(cfg) +
@@ -262,6 +292,7 @@ const methods = {
 					}
 				}
 
+				}
 			} catch (e) {
 				error = '' + e;
 			}
