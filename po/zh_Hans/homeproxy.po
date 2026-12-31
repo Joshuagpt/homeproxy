@@ -1291,8 +1291,8 @@ msgstr "分配给接口的 IP（v4 或 v6）地址前缀列表。"
 #: htdocs/luci-static/resources/view/homeproxy/client.js:132
 #: htdocs/luci-static/resources/view/homeproxy/client.js:161
 #: htdocs/luci-static/resources/view/homeproxy/client.js:492
-msgid "Ordered list of nodes used by URLTest or Fallback."
-msgstr "供 URLTest 或 Fallback 使用的有序节点列表。"
+msgid "Ordered list of nodes used by URLTest or Fallback. Drag to reorder; Fallback prefers the topmost node. Takes effect after Save & Apply."
+msgstr "供 URLTest 或 Fallback 使用的有序节点列表，可拖动排序；Fallback 最上面的节点最优先，保存并应用后生效。"
 
 #: htdocs/luci-static/resources/view/homeproxy/node.js:1036
 #: htdocs/luci-static/resources/view/homeproxy/server.js:566
@@ -3135,8 +3135,8 @@ msgstr "节点延迟"
 msgid "Test all nodes"
 msgstr "测试全部节点"
 
-msgid "Manually test node latency via a temporary sing-box instance. Save nodes before testing."
-msgstr "通过临时 sing-box 实例手动测试节点延迟。测试前请先保存节点。"
+msgid "Cold-start latency test via a temporary sing-box instance, mainly for connectivity; values are higher than the reuse test in the running node list. Save nodes before testing."
+msgstr "通过临时 sing-box 实例冷启动测试节点延迟，主要看连通性，数值高于运行列表的复用测速。测试前请先保存节点。"
 
 msgid "Node delay test failed: %s"
 msgstr "节点延迟测试失败：%s"

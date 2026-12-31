@@ -97,7 +97,7 @@ function testNodeDelays(section_ids, trigger_btn) {
 
 function addTestAllButton(s, tab, collect) {
 	const o = s.taboption(tab, form.Button, '_test_all_' + tab, _('Node delay'),
-		_('Manually test node latency via a temporary sing-box instance. Save nodes before testing.'));
+		_('Cold-start latency test via a temporary sing-box instance, mainly for connectivity; values are higher than the reuse test in the running node list. Save nodes before testing.'));
 	o.inputstyle = 'apply';
 	o.inputtitle = _('Test all nodes');
 	o.onclick = function(ev) {
