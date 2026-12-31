@@ -129,7 +129,7 @@ const methods = {
 			if (type(tag) !== 'string' || !match(tag, /^cfg-[A-Za-z0-9_]+-out$/))
 				return { delay: -1, error: 'illegal outbound tag' };
 
-			const node = tag.slice(4, -4);
+			const node = substr(tag, 4, length(tag) - 8);
 			const config = cursor();
 			config.load('homeproxy');
 			if (!config.get('homeproxy', node, 'type'))
