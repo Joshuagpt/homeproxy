@@ -9,6 +9,7 @@
 
 import { access, error, lstat, popen, readfile, writefile } from 'fs';
 import { cursor } from 'uci';
+import { create as sock_create, AF_INET, SOCK_STREAM, SOL_SOCKET, SO_RCVTIMEO, SO_SNDTIMEO } from 'socket';
 
 /* Kanged from ucode/luci */
 function shellquote(s) {
@@ -21,6 +22,88 @@ function hasKernelModule(kmod) {
 
 const HP_DIR = '/etc/homeproxy';
 const RUN_DIR = '/var/run/homeproxy';
+
+/* Unified-delay style probe: SOCKS5 through the temporary instance's
+ * mixed inbound, two HTTP requests on one connection; the second
+ * request's round trip is the result (connection reuse, like
+ * mihomo unified-delay / v2rayN real delay). Returns ms or -1. */
+function reuse_delay_probe() {
+	let sock = sock_create(AF_INET, SOCK_STREAM);
+	if (!sock)
+		return -1;
+	sock.setopt(SOL_SOCKET, SO_RCVTIMEO, 5);
+	sock.setopt(SOL_SOCKET, SO_SNDTIMEO, 5);
+	if (!sock.connect('127.0.0.1', 19092)) {
+		sock.close();
+		return -1;
+	}
+	/* SOCKS5 greeting + CONNECT www.gstatic.com:80 (domain) */
+	sock.send(chr(5) + chr(1) + chr(0));
+	let resp = sock.recv(2);
+	if (!resp || length(resp) < 2 || ord(resp, 1) !== 0) {
+		sock.close();
+		return -1;
+	}
+	const host = 'www.gstatic.com';
+	sock.send(chr(5) + chr(1) + chr(0) + chr(3) + chr(length(host)) + host + chr(0) + chr(80));
+	resp = sock.recv(4);
+	if (!resp || length(resp) < 4 || ord(resp, 1) !== 0) {
+		sock.close();
+		return -1;
+	}
+	/* Consume bound address + port by ATYP */
+	const atyp = ord(resp, 3);
+	let addr_len = (atyp === 1) ? 4 : (atyp === 4) ? 16 : 0;
+	if (atyp === 3) {
+		const len_byte = sock.recv(1);
+		addr_len = len_byte ? ord(len_byte, 0) : 0;
+	}
+	if (addr_len)
+		sock.recv(addr_len + 2);
+	const req = 'GET /generate_204 HTTP/1.1\r\nHost: www.gstatic.com\r\nConnection: keep-alive\r\n\r\n';
+	let delay = -1;
+	for (let round = 0; round < 2; round++) {
+		const start = clock();
+		if (!sock.send(req))
+			break;
+		let buf = '';
+		while (index(buf, '\r\n\r\n') === -1) {
+			const chunk = sock.recv(1024);
+			if (!chunk || !length(chunk))
+				break;
+			buf += chunk;
+			if (length(buf) > 8192)
+				break;
+		}
+		if (index(buf, ' 204') === -1 && index(buf, ' 200') === -1)
+			break;
+		if (round === 1) {
+			const end = clock();
+			delay = int((end[0] - start[0]) * 1000 + (end[1] - start[1]) / 1000000);
+		}
+	}
+	sock.close();
+	return delay;
+}
+
+/* Switch the temporary instance's selector to a node via Clash API. */
+function select_test_node(port, node) {
+	let sock = sock_create(AF_INET, SOCK_STREAM);
+	if (!sock)
+		return false;
+	sock.setopt(SOL_SOCKET, SO_RCVTIMEO, 3);
+	sock.setopt(SOL_SOCKET, SO_SNDTIMEO, 3);
+	if (!sock.connect('127.0.0.1', int(port))) {
+		sock.close();
+		return false;
+	}
+	const body = '{"name":"cfg-' + node + '-out"}';
+	sock.send('PUT /proxies/test-out HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nContent-Length: ' +
+		length(body) + '\r\nConnection: close\r\n\r\n' + body);
+	const resp = sock.recv(1024) || '';
+	sock.close();
+	return index(resp, ' 204') !== -1 || index(resp, ' 200') !== -1;
+}
 
 const methods = {
 	acllist_read: {
@@ -215,36 +298,6 @@ const methods = {
 			let error = null;
 
 			try {
-				/* Warm path: nodes already in the running config are
-				   probed through the main Clash API (live core, warm
-				   connections, like mihomo/nikki). Remaining nodes fall
-				   through to the temporary instance below. */
-				if (system('pidof sing-box >/dev/null 2>&1') === 0) {
-					for (let round = 0; round < 2; round++) {
-						let probe = 'rm -rf ' + resdir + '; mkdir -p ' + resdir + '; i=0;';
-						for (let node in nodes) {
-							const url = 'http://127.0.0.1:19090/proxies/cfg-' + node +
-								'-out/delay?timeout=5000&url=http%3A%2F%2Fwww.gstatic.com%2Fgenerate_204';
-							probe += ' /usr/bin/wget -qT8 -O ' + resdir + '/' + node + ' ' +
-								shellquote(url) + ' 2>/dev/null & i=$((i+1));' +
-								' [ $((i % 4)) -eq 0 ] && wait;';
-						}
-						probe += ' wait';
-						system(probe);
-						for (let node in nodes) {
-							const output = readfile(resdir + '/' + node) || '';
-							const delay = match(output, /"delay"\s*:\s*(\d+)/);
-							if (delay) {
-								const cur = int(delay[1]);
-								if (!results[node] || cur < results[node].delay)
-									results[node] = { delay: cur };
-							}
-						}
-					}
-					nodes = filter(nodes, (node) => !results[node]);
-				}
-				if (length(nodes)) {
-
 				const errlog = RUN_DIR + '/node-test.err';
 				const gen = system('HP_NODE_TEST_PORT=' + port +
 					' HP_NODE_TEST_OUTPUT=' + shellquote(cfg) +
@@ -264,34 +317,28 @@ const methods = {
 				if (!api_up)
 					die('temporary sing-box instance did not start');
 
-				/* Two rounds: the first warms DNS cache, QUIC/TLS session
-				   and CDN edge selection; report the better (warm) value,
-				   matching how desktop clients measure on a live core.
-				   Batches of 4 avoid CPU/bandwidth contention on routers. */
-				for (let round = 0; round < 2; round++) {
-					let probe = 'rm -rf ' + resdir + '; mkdir -p ' + resdir + '; i=0;';
-					for (let node in nodes) {
+				/* Sequential per node: switch selector, reuse-delay probe.
+				   Direct/wireguard nodes have no selector member and fall
+				   back to the Clash delay endpoint. */
+				for (let node in nodes) {
+					let delay = -1;
+					if (select_test_node(port, node))
+						delay = reuse_delay_probe();
+					if (delay < 0) {
 						const url = 'http://127.0.0.1:' + port + '/proxies/cfg-' + node +
 							'-out/delay?timeout=5000&url=http%3A%2F%2Fwww.gstatic.com%2Fgenerate_204';
-						probe += ' /usr/bin/wget -qT8 -O ' + resdir + '/' + node + ' ' +
-							shellquote(url) + ' 2>/dev/null & i=$((i+1));' +
-							' [ $((i % 4)) -eq 0 ] && wait;';
+						const fd = popen('/usr/bin/wget -qT8 -O- ' + shellquote(url) + ' 2>/dev/null');
+						let output = '';
+						if (fd) {
+							for (let line = fd.read('line'); length(line); line = fd.read('line'))
+								output += line;
+							fd.close();
+						}
+						const m = match(output, /"delay"\s*:\s*(\d+)/);
+						if (m)
+							delay = int(m[1]);
 					}
-					probe += ' wait';
-					system(probe);
-
-					for (let node in nodes) {
-						const output = readfile(resdir + '/' + node) || '';
-						const delay = match(output, /"delay"\s*:\s*(\d+)/);
-						const msg = match(output, /"message"\s*:\s*"([^"]+)"/);
-						const cur = delay ? { delay: int(delay[1]) } :
-							{ delay: -1, error: msg ? msg[1] : 'timeout' };
-						const prev = results[node];
-						if (!prev || (cur.delay >= 0 && (prev.delay < 0 || cur.delay < prev.delay)))
-							results[node] = cur;
-					}
-				}
-
+					results[node] = delay >= 0 ? { delay } : { delay: -1, error: 'timeout' };
 				}
 			} catch (e) {
 				error = '' + e;

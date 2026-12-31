@@ -968,8 +968,15 @@ if (length(ARGV) && (ARGV[0] === 'node-test' || ARGV[0] === '--node-test')) {
 	if (length(test_outbounds) < 2 && !length(test_endpoints))
 		die('node-test: no valid node given');
 
+	/* Selector + mixed inbound let the delay probe reuse one
+	   connection per node (unified-delay style) via SOCKS5. */
+	const selector_members = map(filter(test_outbounds, (o) => o.tag !== 'direct-out'), (o) => o.tag);
+	if (length(selector_members))
+		push(test_outbounds, { type: 'selector', tag: 'test-out', outbounds: selector_members, default: selector_members[0] });
+
 	const test_config = {
 		log: { disabled: true },
+		inbounds: [{ type: 'mixed', tag: 'test-in', listen: '127.0.0.1', listen_port: 19092 }],
 		dns: {
 			servers: [
 				{ tag: 'default-dns', type: 'udp', server: wan_dns },
@@ -980,7 +987,7 @@ if (length(ARGV) && (ARGV[0] === 'node-test' || ARGV[0] === '--node-test')) {
 		},
 		outbounds: test_outbounds,
 		endpoints: length(test_endpoints) ? test_endpoints : null,
-		route: { final: 'direct-out', default_domain_resolver: 'default-dns' },
+		route: { final: length(selector_members) ? 'test-out' : 'direct-out', default_domain_resolver: 'default-dns' },
 		experimental: {
 			clash_api: {
 				external_controller: '127.0.0.1:' + (getenv('HP_NODE_TEST_PORT') || '19091')
@@ -1311,7 +1318,7 @@ if (!isEmpty(main_node)) {
 				type: 'fallback',
 				tag: 'main-out',
 				outbounds: map(main_urltest_nodes, (k) => `cfg-${k}-out`),
-				blacklist_timeout: strToTime(main_urltest_interval || '180')
+				blacklist_timeout: strToTime(main_urltest_interval || '300')
 			});
 		} else {
 			const main_urltest_tolerance = uci.get(uciconfig, ucimain, 'main_urltest_tolerance');
@@ -1319,7 +1326,7 @@ if (!isEmpty(main_node)) {
 				type: 'urltest',
 				tag: 'main-out',
 				outbounds: map(main_urltest_nodes, (k) => `cfg-${k}-out`),
-				interval: strToTime(main_urltest_interval),
+				interval: strToTime(main_urltest_interval || '300'),
 				tolerance: strToInt(main_urltest_tolerance),
 				idle_timeout: (strToInt(main_urltest_interval) > 1800) ? `${main_urltest_interval * 2}s` : null,
 			});
@@ -1345,7 +1352,7 @@ if (!isEmpty(main_node)) {
 			type: 'urltest',
 			tag: 'main-udp-out',
 			outbounds: map(main_udp_urltest_nodes, (k) => `cfg-${k}-out`),
-			interval: strToTime(main_udp_urltest_interval),
+			interval: strToTime(main_udp_urltest_interval || '300'),
 			tolerance: strToInt(main_udp_urltest_tolerance),
 			idle_timeout: (strToInt(main_udp_urltest_interval) > 1800) ? `${main_udp_urltest_interval * 2}s` : null,
 		});
