@@ -1225,7 +1225,7 @@ if (!isEmpty(main_node)) {
 
 		push(builtin_dns_rules, rule);
 	});
-	config.dns.rules = builtin_dns_rules;
+	config.dns.rules = [...config.dns.rules, ...builtin_dns_rules];
 
 	if (isEmpty(config.dns.rules))
 		config.dns.rules = null;
