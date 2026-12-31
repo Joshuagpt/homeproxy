@@ -3143,3 +3143,6 @@ msgstr "节点延迟测试失败：%s"
 
 msgid "Enable the client service. The selected main node is kept while disabled."
 msgstr "启用客户端服务。禁用时保留已选择的主节点。"
+
+msgid "Currently in use"
+msgstr "当前使用中"

@@ -129,7 +129,7 @@ const methods = {
 			if (type(tag) !== 'string' || !match(tag, /^cfg-[A-Za-z0-9_]+-out$/))
 				return { delay: -1, error: 'illegal outbound tag' };
 
-			const node = tag.slice(4, -4);
+			const node = substr(tag, 4, length(tag) - 8);
 			const config = cursor();
 			config.load('homeproxy');
 			if (!config.get('homeproxy', node, 'type'))
@@ -170,6 +170,23 @@ const methods = {
 	 * tear the instance down. args.nodes is a comma-separated list of
 	 * UCI node section names.
 	 */
+	main_outbound: {
+		call: function(req) {
+			if (system('pidof sing-box >/dev/null 2>&1') !== 0)
+				return { now: null, error: 'sing-box not running' };
+			const fd = popen('/usr/bin/wget -qT3 -O- ' +
+				shellquote('http://127.0.0.1:19090/proxies/main-out') + ' 2>/dev/null');
+			if (!fd)
+				return { now: null, error: 'API unavailable' };
+			let output = '';
+			for (let line = fd.read('line'); length(line); line = fd.read('line'))
+				output += line;
+			fd.close();
+			const m = match(output, /"now"\s*:\s*"cfg-([A-Za-z0-9_]+)-out"/);
+			return { now: m ? m[1] : null };
+		}
+	},
+
 	node_delay: {
 		args: { nodes: 'nodes' },
 		call: function(req) {
@@ -265,7 +282,7 @@ const methods = {
 				break;
 			}
 
-			return { result: (system(`/usr/bin/wget --spider -qT3 ${url} 2>"/dev/null"`, 3100) === 0) };
+			return { result: (system(`/usr/bin/wget -4 --spider -qT3 ${url} 2>"/dev/null"`, 3100) === 0) };
 		}
 	},
 

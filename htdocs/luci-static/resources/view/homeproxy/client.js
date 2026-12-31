@@ -38,6 +38,12 @@ const callWriteDomainList = rpc.declare({
 	expect: { '': {} }
 });
 
+const callMainOutbound = rpc.declare({
+	object: 'luci.homeproxy',
+	method: 'main_outbound',
+	expect: { '': {} }
+});
+
 const callOutboundDelay = rpc.declare({
 	object: 'luci.homeproxy',
 	method: 'outbound_delay',
@@ -49,7 +55,8 @@ const callOutboundDelay = rpc.declare({
 const outboundDelayState = {
 	lastTest: 0,
 	inFlight: false,
-	results: {}
+	results: {},
+	current: null
 };
 
 function getServiceStatus() {
@@ -179,8 +186,13 @@ return view.extend({
 						item.insertBefore(badge, input);
 					}
 					const result = results?.[input.value];
-					badge.textContent = result == null ? _('Not tested') : (result < 0 ? _('Timeout') : result + ' ms');
+					const isCurrent = outboundDelayState.current === input.value;
+					badge.textContent = (result == null ? _('Not tested') : (result < 0 ? _('Timeout') : result + ' ms')) +
+						(isCurrent ? ' ●' : '');
+					badge.title = isCurrent ? _('Currently in use') : '';
 					badge.style.color = result == null ? 'inherit' : (result < 0 ? 'var(--error-color, #d9534f)' : 'var(--success-color, #2e8b57)');
+					label.style.fontWeight = isCurrent ? 'bold' : '';
+					item.style.background = isCurrent ? 'var(--background-color-medium, rgba(46,139,87,0.12))' : '';
 				});
 			};
 			const delayResults = outboundDelayState.results;
@@ -189,10 +201,15 @@ return view.extend({
 				const running = getServiceStatus();
 				return Promise.resolve(running).then((isRunning) => {
 					if (!isRunning || !['urltest', 'fallback'].includes(strategy)) {
+						outboundDelayState.current = null;
 						Object.keys(delayResults).forEach((key) => delete delayResults[key]);
 						updateDelayLabels(delayResults);
 						return;
 					}
+					callMainOutbound().then((res) => {
+						outboundDelayState.current = res?.now || null;
+						updateDelayLabels(delayResults);
+					}).catch(() => {});
 					const now = Date.now();
 					const interval = Math.max(10, parseInt(uci.get('homeproxy', 'config', 'main_urltest_interval') || '180', 10)) * 1000;
 					if (outboundDelayState.inFlight || now - outboundDelayState.lastTest < interval)
