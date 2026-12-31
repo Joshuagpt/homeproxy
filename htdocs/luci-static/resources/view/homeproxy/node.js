@@ -53,7 +53,7 @@ function updateNodeDelayLabel(section_id) {
 		el.textContent = nodeDelayState.testing && result == null ? _('Testing...') : formatNodeDelay(section_id);
 		el.title = result?.error || '';
 		el.style.color = result == null ? '' :
-			(result.delay >= 0 ? 'var(--success-color, #2e8b57)' : 'var(--error-color, #d9534f)');
+			(result.delay < 0 ? 'var(--error-color, #d9534f)' : (result.delay > 500 ? 'var(--warning-color, #e67e22)' : 'var(--success-color, #2e8b57)'));
 	});
 }
 
@@ -638,8 +638,8 @@ function renderNodeSettings(section, data, features, main_node, routing_mode) {
 		const el = E('span', { 'data-node-delay': section_id }, formatNodeDelay(section_id));
 		if (result != null) {
 			el.title = result.error || '';
-			el.style.color = result.delay >= 0 ?
-				'var(--success-color, #2e8b57)' : 'var(--error-color, #d9534f)';
+			el.style.color = result.delay < 0 ? 'var(--error-color, #d9534f)' :
+				(result.delay > 500 ? 'var(--warning-color, #e67e22)' : 'var(--success-color, #2e8b57)');
 		}
 		return el;
 	};

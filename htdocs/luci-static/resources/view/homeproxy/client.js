@@ -203,7 +203,7 @@ return view.extend({
 					badge.textContent = (result == null ? _('Not tested') : (result < 0 ? _('Timeout') : result + ' ms')) +
 						(isCurrent ? ' ●' : '');
 					badge.title = isCurrent ? _('Currently in use') : '';
-					badge.style.color = result == null ? 'inherit' : (result < 0 ? 'var(--error-color, #d9534f)' : 'var(--success-color, #2e8b57)');
+					badge.style.color = result == null ? 'inherit' : (result < 0 ? 'var(--error-color, #d9534f)' : (result > 500 ? 'var(--warning-color, #e67e22)' : 'var(--success-color, #2e8b57)'));
 					label.style.fontWeight = isCurrent ? 'bold' : '';
 					item.style.background = isCurrent ? 'var(--background-color-medium, rgba(46,139,87,0.12))' : '';
 				});
