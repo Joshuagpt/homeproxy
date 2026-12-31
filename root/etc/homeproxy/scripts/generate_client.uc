@@ -504,19 +504,6 @@ if (routing_mode !== 'custom') {
 	domain_strategy = uci.get(uciconfig, uciroutingsetting, 'domain_strategy');
 }
 
-/*
- * Client enable switch: while disabled, generate no client outbounds
- * but keep the main node selection in UCI. Legacy configs without the
- * option were enabled iff a main node (not "nil") was selected.
- */
-let client_enabled = uci.get(uciconfig, ucimain, 'enabled');
-if (isEmpty(client_enabled))
-	client_enabled = (!isEmpty(main_node) || !isEmpty(default_outbound)) ? '1' : '0';
-if (client_enabled !== '1') {
-	main_node = 'nil';
-	default_outbound = 'nil';
-}
-
 const proxy_mode = uci.get(uciconfig, ucimain, 'proxy_mode') || 'redirect_tproxy',
       default_interface = uci.get(uciconfig, ucicontrol, 'bind_interface');
 
@@ -937,14 +924,18 @@ function http_client_for(detour) {
 /* Config helper end */
 
 /*
- * Node delay-test mode: generate_client.uc --node-test <node>...
+ * Node delay-test mode: generate_client.uc node-test <node>...
  * Writes a minimal config containing only the requested node outbounds
  * (plus ShadowTLS detours) and a Clash API on HP_NODE_TEST_PORT, so the
  * rpcd node_delay method can probe nodes that are not part of the
  * running client config. Output path: HP_NODE_TEST_OUTPUT.
  */
-if (length(ARGV) && ARGV[0] === '--node-test') {
-	self_mark = null;
+/* NB: no leading dashes, some ucode builds eat --options after the script name */
+if (length(ARGV) && (ARGV[0] === 'node-test' || ARGV[0] === '--node-test')) {
+	/* Keep the routing mark so the temporary instance bypasses the
+	 * main service's redirect/tproxy rules instead of looping into it. */
+	if (isEmpty(self_mark))
+		self_mark = uci.get(uciconfig, uciinfra, 'self_mark') || '100';
 
 	const test_outbounds = [{ type: 'direct', tag: 'direct-out' }];
 	const test_endpoints = [];
@@ -970,6 +961,9 @@ if (length(ARGV) && ARGV[0] === '--node-test') {
 
 	for (let i = 1; i < length(ARGV); i++)
 		add_test_node(ARGV[i]);
+
+	if (length(test_outbounds) < 2 && !length(test_endpoints))
+		die('node-test: no valid node given');
 
 	const test_config = {
 		log: { disabled: true },
