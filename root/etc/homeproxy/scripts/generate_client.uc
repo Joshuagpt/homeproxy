@@ -1096,6 +1096,13 @@ if (!isEmpty(main_node)) {
 			action: 'route',
 			server: 'china-dns'
 		});
+		/* sing-box 1.14: query_type rules cannot coexist with legacy
+		 * address-filter DNS rules; evaluate first, then match the
+		 * response against geoip-cn. */
+		push(config.dns.rules, {
+			action: 'evaluate',
+			server: 'main-dns'
+		});
 		push(config.dns.rules, {
 			type: 'logical',
 			mode: 'and',
@@ -1105,6 +1112,7 @@ if (!isEmpty(main_node)) {
 					invert: true
 				},
 				{
+					match_response: true,
 					rule_set: 'geoip-cn'
 				}
 			],
