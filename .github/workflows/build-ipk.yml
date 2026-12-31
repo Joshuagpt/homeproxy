@@ -48,13 +48,14 @@ on:
 
 permissions:
   contents: write
+  issues: write
   pages: write
   id-token: write
 
 concurrency:
   group: homeproxy-feed-${{ github.ref }}
-  # Cancel superseded runs on the same ref (dev churn); release/manual still complete.
-  cancel-in-progress: true
+  # Cancel superseded runs on the same ref (dev churn); never cancel a release run.
+  cancel-in-progress: ${{ github.event_name != 'release' }}
 
 jobs:
   check-upstream:
@@ -93,8 +94,25 @@ jobs:
             echo "needs_build=false" >> "$GITHUB_OUTPUT"
             echo "No new upstream release. Skipping the build."
           else
-            echo "needs_build=true" >> "$GITHUB_OUTPUT"
-            echo "New upstream release detected. Starting validation-only build."
+            # Notify once per new tag via a tracking issue. While that issue
+            # stays open, skip repeat validation builds for the same tag;
+            # closing it (after updating the pin) re-arms the check.
+            ISSUE_TITLE="New sing-box-extended release: $LATEST_TAG"
+            OPEN_ISSUES="$(gh issue list --repo "$GITHUB_REPOSITORY" --state open \
+              --search "\"$ISSUE_TITLE\" in:title" --json number --jq 'length')"
+            if [ "$OPEN_ISSUES" != "0" ]; then
+              echo "needs_build=false" >> "$GITHUB_OUTPUT"
+              echo "Tracking issue for $LATEST_TAG already open. Skipping repeat validation."
+            else
+              gh issue create --repo "$GITHUB_REPOSITORY" --title "$ISSUE_TITLE" --body \
+                "Upstream sing-box-extended published **$LATEST_TAG** (currently pinned: $PINNED_TAG).
+
+          A validation-only build is running: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID
+
+          To adopt it, update the \`upstream_ref\` default in \`.github/workflows/build-ipk.yml\`, then merge/publish as usual and close this issue. While this issue stays open, the weekly check will not repeat the validation build for $LATEST_TAG."
+              echo "needs_build=true" >> "$GITHUB_OUTPUT"
+              echo "New upstream release detected. Tracking issue opened; starting validation-only build."
+            fi
           fi
 
   build:
@@ -293,7 +311,7 @@ jobs:
           rm -rf "$RUNNER_TEMP/smoke-keys" "$RUNNER_TEMP/smoke-feed"
 
       - name: Upload frontend build artifact
-        if: github.event_name != 'release' && github.event_name != 'push' && inputs.publish_feed != true
+        if: ${{ !(github.event_name == 'release' || (github.event_name == 'push' && github.ref == 'refs/heads/homeproxy-extended') || inputs.publish_feed == true) }}
         uses: actions/upload-artifact@v7
         with:
           name: homeproxy-extended-frontend
@@ -302,7 +320,7 @@ jobs:
           retention-days: 30
 
       - name: Prepare signed architecture feeds
-        if: github.event_name == 'release' || github.event_name == 'push' || inputs.publish_feed == true
+        if: (github.event_name == 'release' || (github.event_name == 'push' && github.ref == 'refs/heads/homeproxy-extended') || inputs.publish_feed == true)
         env:
           APK_SIGN_KEY: ${{ secrets.APK_SIGN_KEY }}
           GH_TOKEN: ${{ github.token }}
@@ -450,13 +468,13 @@ jobs:
             --clobber
 
       - name: Upload GitHub Pages artifact
-        if: github.event_name == 'release' || github.event_name == 'push' || inputs.publish_feed == true
+        if: (github.event_name == 'release' || (github.event_name == 'push' && github.ref == 'refs/heads/homeproxy-extended') || inputs.publish_feed == true)
         uses: actions/upload-pages-artifact@v4
         with:
           path: public
 
   deploy:
-    if: always() && (github.event_name == 'release' || github.event_name == 'push' || inputs.publish_feed == true)
+    if: always() && (github.event_name == 'release' || (github.event_name == 'push' && github.ref == 'refs/heads/homeproxy-extended') || inputs.publish_feed == true)
     needs: build
     runs-on: ubuntu-latest
     environment:
