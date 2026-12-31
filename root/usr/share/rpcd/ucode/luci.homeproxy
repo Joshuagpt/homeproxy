@@ -170,6 +170,23 @@ const methods = {
 	 * tear the instance down. args.nodes is a comma-separated list of
 	 * UCI node section names.
 	 */
+	main_outbound: {
+		call: function(req) {
+			if (system('pidof sing-box >/dev/null 2>&1') !== 0)
+				return { now: null, error: 'sing-box not running' };
+			const fd = popen('/usr/bin/wget -qT3 -O- ' +
+				shellquote('http://127.0.0.1:19090/proxies/main-out') + ' 2>/dev/null');
+			if (!fd)
+				return { now: null, error: 'API unavailable' };
+			let output = '';
+			for (let line = fd.read('line'); length(line); line = fd.read('line'))
+				output += line;
+			fd.close();
+			const m = match(output, /"now"\s*:\s*"cfg-([A-Za-z0-9_]+)-out"/);
+			return { now: m ? m[1] : null };
+		}
+	},
+
 	node_delay: {
 		args: { nodes: 'nodes' },
 		call: function(req) {
