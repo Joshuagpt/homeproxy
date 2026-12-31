@@ -38,6 +38,15 @@ function formatNodeDelay(section_id) {
 	return result.delay >= 0 ? result.delay + ' ms' : _('Timeout');
 }
 
+function setButtonText(btn, text) {
+	if (!btn)
+		return;
+	if (btn.tagName === 'INPUT')
+		btn.value = text;
+	else
+		btn.textContent = text;
+}
+
 function updateNodeDelayLabel(section_id) {
 	const result = nodeDelayState.results[section_id];
 	document.querySelectorAll('[data-node-delay="' + section_id + '"]').forEach((el) => {
