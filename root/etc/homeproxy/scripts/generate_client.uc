@@ -923,6 +923,68 @@ function http_client_for(detour) {
 }
 /* Config helper end */
 
+/*
+ * Node delay-test mode: generate_client.uc --node-test <node>...
+ * Writes a minimal config containing only the requested node outbounds
+ * (plus ShadowTLS detours) and a Clash API on HP_NODE_TEST_PORT, so the
+ * rpcd node_delay method can probe nodes that are not part of the
+ * running client config. Output path: HP_NODE_TEST_OUTPUT.
+ */
+if (length(ARGV) && ARGV[0] === '--node-test') {
+	self_mark = null;
+
+	const test_outbounds = [{ type: 'direct', tag: 'direct-out' }];
+	const test_endpoints = [];
+	const test_seen = {};
+
+	function add_test_node(name) {
+		if (isEmpty(name) || test_seen[name])
+			return;
+		test_seen[name] = true;
+
+		const node_cfg = uci.get_all(uciconfig, name) || {};
+		if (isEmpty(node_cfg.type))
+			return;
+
+		if (node_cfg.type === 'wireguard')
+			push(test_endpoints, generate_endpoint(node_cfg));
+		else
+			push(test_outbounds, generate_outbound(node_cfg));
+
+		if (node_cfg.type === 'shadowtls')
+			add_test_node(node_cfg.shadowtls_detour_node);
+	}
+
+	for (let i = 1; i < length(ARGV); i++)
+		add_test_node(ARGV[i]);
+
+	const test_config = {
+		log: { disabled: true },
+		dns: {
+			servers: [
+				{ tag: 'default-dns', type: 'udp', server: wan_dns },
+				{ tag: 'system-dns', type: 'local' }
+			],
+			final: 'default-dns',
+			strategy: (ipv6_support !== '1') ? 'ipv4_only' : null
+		},
+		outbounds: test_outbounds,
+		endpoints: length(test_endpoints) ? test_endpoints : null,
+		route: { final: 'direct-out', default_domain_resolver: 'default-dns' },
+		experimental: {
+			clash_api: {
+				external_controller: '127.0.0.1:' + (getenv('HP_NODE_TEST_PORT') || '19091')
+			}
+		},
+		http_clients: length(http_clients) ? http_clients : null
+	};
+
+	system('mkdir -p ' + RUN_DIR);
+	writefile(getenv('HP_NODE_TEST_OUTPUT') || (RUN_DIR + '/node-test.json'),
+		sprintf('%.J\n', removeBlankAttrs(test_config)));
+	exit(0);
+}
+
 const config = {};
 
 /* Log */
