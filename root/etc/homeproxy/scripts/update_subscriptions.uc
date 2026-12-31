@@ -32,7 +32,8 @@ const ucimain = 'config',
 const allow_insecure = uci.get(uciconfig, ucisubscription, 'allow_insecure') || '0',
       filter_mode = uci.get(uciconfig, ucisubscription, 'filter_nodes') || 'disabled',
       filter_keywords = uci.get(uciconfig, ucisubscription, 'filter_keywords') || [],
-      packet_encoding = uci.get(uciconfig, ucisubscription, 'packet_encoding') || 'xudp',
+      packet_encoding = (uci.get(uciconfig, ucisubscription, 'packet_encoding') === null)
+		? 'xudp' : uci.get(uciconfig, ucisubscription, 'packet_encoding'),
       subscription_urls = uci.get(uciconfig, ucisubscription, 'subscription_url') || [],
       user_agent = uci.get(uciconfig, ucisubscription, 'user_agent'),
       via_proxy = uci.get(uciconfig, ucisubscription, 'update_via_proxy') || '0';
@@ -100,6 +101,79 @@ function parse_websocket_early_data(config) {
 	}
 }
 
+/* Normalize transport names from share links to sing-box names.
+ * Returns null for plain TCP / no transport. */
+function normalize_transport(transport) {
+	switch (transport) {
+	case null:
+	case '':
+	case 'tcp':
+	case 'raw':
+		return null;
+	case 'splithttp':
+		return 'xhttp';
+	case 'websocket':
+		return 'ws';
+	case 'gun':
+		return 'grpc';
+	case 'h2':
+		return 'http';
+	default:
+		return transport;
+	}
+}
+
+/* sing-box-extended only accepts these XHTTP modes; Xray's "auto"
+ * and any unknown value fall back to stream-up. */
+function normalize_xhttp_mode(mode) {
+	return (mode in ['packet-up', 'stream-up', 'stream-one']) ? mode : 'stream-up';
+}
+
+/* The XHTTP "extra" parameter is raw JSON in standard share links,
+ * but some clients base64url-encode it. Accept both; an undecodable
+ * extra is dropped instead of failing the whole node. */
+function decode_xhttp_extra(extra) {
+	if (isEmpty(extra))
+		return null;
+	if (type(extra) === 'object')
+		return sprintf('%.J', extra);
+	if (type(extra) !== 'string')
+		return null;
+
+	extra = trim(extra);
+	if (substr(extra, 0, 1) === '{') {
+		try {
+			json(extra);
+			return extra;
+		} catch (e) {
+			return null;
+		}
+	}
+
+	try {
+		let decoded = decodeBase64Str(extra);
+		json(decoded);
+		return decoded;
+	} catch (e) {
+		return null;
+	}
+}
+
+/* Only an explicit 1/true enables insecure; insecure=0 must stay off. */
+function parse_insecure(params) {
+	let value = params.insecure ?? params.allowInsecure ?? params.allow_insecure;
+	return (value in ['1', 'true']) ? '1' : '0';
+}
+
+/* Links are rewritten to http:// for parsing, which defaults the
+ * port to 80; restore the protocol's usual default when the link
+ * carries no explicit port. */
+function port_or(url, uri, fallback) {
+	if (match(uri[1], /^([^@\/?#]*@)?(\[[^\]]+\]|[^:\/?#]+):[0-9]+([\/?#]|$)/))
+		return url.port;
+	return fallback;
+}
+
 /* Common var end */
 
 /* Log */
@@ -144,26 +218,35 @@ function parse_uri(uri) {
 				label: url.hash ? urldecode(url.hash) : null,
 				type: 'anytls',
 				address: url.hostname,
-				port: url.port,
-				password: urldecode(url.username),
+				port: port_or(url, uri, '443'),
+				password: urldecode(url.password || url.username),
 				tls: '1',
 				tls_sni: params.sni,
-				tls_insecure: (params.insecure === '1') ? '1' : '0'
+				tls_alpn: params.alpn ? split(urldecode(params.alpn), ',') : null,
+				tls_insecure: parse_insecure(params),
+				tls_reality: (params.security === 'reality') ? '1' : '0',
+				tls_reality_public_key: params.pbk ? urldecode(params.pbk) : null,
+				tls_reality_short_id: params.sid,
+				tls_utls: sing_features.with_utls ? params.fp : null
 			};
 
 			break;
 		case 'http':
 		case 'https':
 			url = parseURL('http://' + uri[1]) || {};
+			params = url.searchParams || {};
 
 			config = {
 				label: url.hash ? urldecode(url.hash) : null,
 				type: 'http',
 				address: url.hostname,
-				port: url.port,
+				port: port_or(url, uri, (uri[0] === 'https') ? '443' : '80'),
 				username: url.username ? urldecode(url.username) : null,
 				password: url.password ? urldecode(url.password) : null,
-				tls: (uri[0] === 'https') ? '1' : '0'
+				tls: (uri[0] === 'https') ? '1' : '0',
+				tls_sni: params.sni,
+				tls_alpn: params.alpn ? split(urldecode(params.alpn), ',') : null,
+				tls_insecure: parse_insecure(params)
 			};
 
 			break;
@@ -184,7 +267,7 @@ function parse_uri(uri) {
 				label: url.hash ? urldecode(url.hash) : null,
 				type: 'hysteria',
 				address: url.hostname,
-				port: url.port,
+				port: port_or(url, uri, '443'),
 				hysteria_protocol: params.protocol || 'udp',
 				hysteria_auth_type: params.auth ? 'string' : null,
 				hysteria_auth_payload: params.auth,
@@ -192,9 +275,9 @@ function parse_uri(uri) {
 				hysteria_down_mbps: params.downmbps,
 				hysteria_up_mbps: params.upmbps,
 				tls: '1',
-				tls_insecure: (params.insecure in ['true', '1']) ? '1' : '0',
+				tls_insecure: parse_insecure(params),
 				tls_sni: params.peer,
-				tls_alpn: params.alpn
+				tls_alpn: params.alpn ? split(urldecode(params.alpn), ',') : null
 			};
 
 			break;
@@ -214,14 +297,14 @@ function parse_uri(uri) {
 				label: url.hash ? urldecode(url.hash) : null,
 				type: 'hysteria2',
 				address: url.hostname,
-				port: url.port,
+				port: port_or(url, uri, '443'),
 				password: url.username ? (
 					urldecode(url.username + (url.password ? (':' + url.password) : ''))
 				) : null,
 				hysteria_obfs_type: params.obfs,
 				hysteria_obfs_password: params['obfs-password'],
 				tls: '1',
-				tls_insecure: (params.insecure === '1') ? '1' : '0',
+				tls_insecure: parse_insecure(params),
 				tls_sni: params.sni
 			};
 
@@ -237,10 +320,10 @@ function parse_uri(uri) {
 				label: url.hash ? urldecode(url.hash) : null,
 				type: 'socks',
 				address: url.hostname,
-				port: url.port,
+				port: port_or(url, uri, '1080'),
 				username: url.username ? urldecode(url.username) : null,
 				password: url.password ? urldecode(url.password) : null,
-				socks_version: (match(uri[0], /4/)) ? '4' : '5'
+				socks_version: (uri[0] === 'socks4a') ? '4a' : ((match(uri[0], /4/)) ? '4' : '5')
 			};
 
 			break;
@@ -276,6 +359,8 @@ function parse_uri(uri) {
 				if (ss_plugin === 'simple-obfs')
 					/* Fix non-standard plugin name */
 					ss_plugin = 'obfs-local';
+				if (!(ss_plugin in ['obfs-local', 'v2ray-plugin']))
+					ss_plugin = null;
 				ss_plugin_opts = ss_plugin_info[1];
 			}
 
@@ -283,12 +368,24 @@ function parse_uri(uri) {
 				label: url.hash ? urldecode(url.hash) : null,
 				type: 'shadowsocks',
 				address: url.hostname,
-				port: url.port,
+				port: port_or(url, uri, '8388'),
 				shadowsocks_encrypt_method: ss_userinfo[0],
 				password: ss_userinfo[1],
 				shadowsocks_plugin: ss_plugin,
 				shadowsocks_plugin_opts: ss_plugin_opts
 			};
+
+			if (!(config.shadowsocks_encrypt_method in [
+				'none', 'aes-128-gcm', 'aes-192-gcm', 'aes-256-gcm',
+				'chacha20-ietf-poly1305', 'xchacha20-ietf-poly1305',
+				'2022-blake3-aes-128-gcm', '2022-blake3-aes-256-gcm',
+				'2022-blake3-chacha20-poly1305',
+				'aes-128-ctr', 'aes-192-ctr', 'aes-256-ctr',
+				'aes-128-cfb', 'aes-192-cfb', 'aes-256-cfb',
+				'chacha20', 'chacha20-ietf', 'rc4-md5'])) {
+				log(sprintf('Skipping unsupported %s node: %s.', uri[0], config.label || url.hostname));
+				return null;
+			}
 
 			break;
 		case 'trojan':
@@ -300,15 +397,29 @@ function parse_uri(uri) {
 				label: url.hash ? urldecode(url.hash) : null,
 				type: 'trojan',
 				address: url.hostname,
-				port: url.port,
+				port: port_or(url, uri, '443'),
 				password: urldecode(url.username),
-				transport: (params.type !== 'tcp') ? params.type : null,
+				transport: normalize_transport(params.type),
 				tls: '1',
-				tls_sni: params.sni
+				tls_sni: params.sni,
+				tls_alpn: params.alpn ? split(urldecode(params.alpn), ',') : null,
+				tls_utls: sing_features.with_utls ? params.fp : null,
+				tls_insecure: parse_insecure(params),
+				xhttp_mode: (normalize_transport(params.type) === 'xhttp') ? normalize_xhttp_mode(params.mode) : null,
+				xhttp_extra: (normalize_transport(params.type) === 'xhttp') ? decode_xhttp_extra(params.extra) : null
 			};
-			switch(params.type) {
+			switch(config.transport) {
 			case 'grpc':
 				config.grpc_servicename = params.serviceName;
+				break;
+			case 'http':
+				config.http_host = params.host ? split(urldecode(params.host), ',') : null;
+				config.http_path = params.path ? urldecode(params.path) : null;
+				break;
+			case 'httpupgrade':
+			case 'xhttp':
+				config.httpupgrade_host = params.host ? urldecode(params.host) : null;
+				config.http_path = params.path ? urldecode(params.path) : null;
 				break;
 			case 'ws':
 				config.ws_host = params.host ? urldecode(params.host) : null;
@@ -335,14 +446,15 @@ function parse_uri(uri) {
 				label: url.hash ? urldecode(url.hash) : null,
 				type: 'tuic',
 				address: url.hostname,
-				port: url.port,
+				port: port_or(url, uri, '443'),
 				uuid: url.username,
 				password: url.password ? urldecode(url.password) : null,
-				tuic_congestion_control: params.congestion_control,
+				tuic_congestion_control: params.congestion_control ? replace(params.congestion_control, '-', '_') : null,
 				tuic_udp_relay_mode: params.udp_relay_mode,
 				tls: '1',
 				tls_sni: params.sni,
 				tls_alpn: params.alpn ? split(urldecode(params.alpn), ',') : null,
+				tls_insecure: parse_insecure(params)
 			};
 
 			break;
@@ -367,27 +479,29 @@ function parse_uri(uri) {
 				label: url.hash ? urldecode(url.hash) : null,
 				type: 'vless',
 				address: url.hostname,
-				port: url.port,
+				port: port_or(url, uri, '443'),
 				uuid: url.username,
-				transport: (params.type !== 'tcp') ? params.type : null,
+				transport: normalize_transport(params.type),
 				tls: (params.security in ['tls', 'xtls', 'reality']) ? '1' : '0',
 				tls_sni: params.sni,
 				tls_alpn: params.alpn ? split(urldecode(params.alpn), ',') : null,
 				tls_reality: (params.security === 'reality') ? '1' : '0',
 				tls_reality_public_key: params.pbk ? urldecode(params.pbk) : null,
 				tls_reality_short_id: params.sid,
-				tls_utls: sing_features.with_utls ? params.fp : null,
-				vless_flow: (params.security in ['tls', 'reality']) ? params.flow : null,
-				xhttp_mode: (params.type === 'xhttp') ? (params.mode || 'stream-up') : null,
-				xhttp_extra: (params.type === 'xhttp' && params.extra) ? decodeBase64Str(params.extra) : null
+				tls_utls: sing_features.with_utls ? ((params.security === 'reality' && (!params.fp || (params.fp in ['360', 'android']))) ? 'chrome' : params.fp) : null,
+				tls_insecure: parse_insecure(params),
+				vless_flow: (params.security in ['tls', 'xtls', 'reality']) ? params.flow : null,
+				xhttp_mode: (normalize_transport(params.type) === 'xhttp') ? normalize_xhttp_mode(params.mode) : null,
+				xhttp_extra: (normalize_transport(params.type) === 'xhttp') ? decode_xhttp_extra(params.extra) : null
 			};
-			switch(params.type) {
+			switch(config.transport) {
 			case 'grpc':
 				config.grpc_servicename = params.serviceName;
 				break;
 			case 'http':
-			case 'tcp':
+			case null:
 				if (params.type === 'http' || params.headerType === 'http') {
+					config.transport = 'http';
 					config.http_host = params.host ? split(urldecode(params.host), ',') : null;
 					config.http_path = params.path ? urldecode(params.path) : null;
 				}
@@ -450,23 +564,25 @@ function parse_uri(uri) {
 				label: uri.ps ? urldecode(uri.ps) : null,
 				type: 'vmess',
 				address: uri.add,
-				port: uri.port,
+				port: uri.port || ((uri.tls in ['tls', 'true', '1']) ? '443' : '80'),
 				uuid: uri.id,
 				vmess_alterid: uri.aid,
 				vmess_encrypt: uri.scy || 'auto',
 				vmess_global_padding: '1',
-				transport: (uri.net !== 'tcp') ? uri.net : null,
-				tls: (uri.tls === 'tls') ? '1' : '0',
+				transport: normalize_transport(uri.net),
+				xhttp_mode: (normalize_transport(uri.net) === 'xhttp') ? normalize_xhttp_mode(uri.mode) : null,
+				xhttp_extra: (normalize_transport(uri.net) === 'xhttp') ? decode_xhttp_extra(uri.extra) : null,
+				tls: (uri.tls in ['tls', 'true', '1']) ? '1' : '0',
 				tls_sni: uri.sni || uri.host,
 				tls_alpn: uri.alpn ? split(uri.alpn, ',') : null,
 				tls_utls: sing_features.with_utls ? uri.fp : null
 			};
-			switch (uri.net) {
+			switch (config.transport) {
 			case 'grpc':
 				config.grpc_servicename = uri.path;
 				break;
-			case 'h2':
-			case 'tcp':
+			case 'http':
+			case null:
 				if (uri.net === 'h2' || uri.type === 'http') {
 					config.transport = 'http';
 					config.http_host = uri.host ? split(uri.host, ',') : null;
@@ -474,6 +590,7 @@ function parse_uri(uri) {
 				}
 				break;
 			case 'httpupgrade':
+			case 'xhttp':
 				config.httpupgrade_host = uri.host;
 				config.http_path = uri.path;
 				break;

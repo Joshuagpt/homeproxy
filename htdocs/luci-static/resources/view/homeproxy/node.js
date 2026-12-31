@@ -45,6 +45,69 @@ function parseWebsocketEarlyData(config) {
 	}
 }
 
+/* Normalize transport names from share links to sing-box names.
+ * Returns null for plain TCP / no transport. */
+function normalizeTransport(transport) {
+	switch (transport) {
+	case null:
+	case undefined:
+	case '':
+	case 'tcp':
+	case 'raw':
+		return null;
+	case 'splithttp':
+		return 'xhttp';
+	case 'websocket':
+		return 'ws';
+	case 'gun':
+		return 'grpc';
+	case 'h2':
+		return 'http';
+	default:
+		return transport;
+	}
+}
+
+/* sing-box-extended only accepts these XHTTP modes; Xray's "auto"
+ * and any unknown value fall back to stream-up. */
+function normalizeXhttpMode(mode) {
+	return ['packet-up', 'stream-up', 'stream-one'].includes(mode) ? mode : 'stream-up';
+}
+
+/* The XHTTP "extra" parameter is raw JSON in standard share links,
+ * but some clients base64url-encode it. Accept both; an undecodable
+ * extra is dropped instead of failing the whole node. */
+function decodeXhttpExtra(extra) {
+	if (!extra)
+		return null;
+	if (typeof extra === 'object')
+		return JSON.stringify(extra);
+
+	extra = extra.trim();
+	if (extra.startsWith('{')) {
+		try {
+			JSON.parse(extra);
+			return extra;
+		} catch (e) {
+			return null;
+		}
+	}
+
+	try {
+		let decoded = hp.decodeBase64Str(extra);
+		JSON.parse(decoded);
+		return decoded;
+	} catch (e) {
+		return null;
+	}
+}
+
+/* Only an explicit 1/true enables insecure; insecure=0 must stay off. */
+function parseInsecure(params) {
+	let value = params.get('insecure') ?? params.get('allowInsecure') ?? params.get('allow_insecure');
+	return (value === '1' || value === 'true') ? '1' : '0';
+}
+
 function parseShareLink(uri, features) {
 	let config, url, params;
 
@@ -64,11 +127,16 @@ function parseShareLink(uri, features) {
 				label: url.hash ? decodeURIComponent(url.hash.slice(1)) : null,
 				type: 'anytls',
 				address: url.hostname,
-				port: url.port || '80',
-				password: url.username ? decodeURIComponent(url.username) : null,
+				port: url.port || '443',
+				password: decodeURIComponent(url.password || url.username),
 				tls: '1',
 				tls_sni: params.get('sni'),
-				tls_insecure: (params.get('insecure') === '1') ? '1' : '0'
+				tls_alpn: params.get('alpn') ? decodeURIComponent(params.get('alpn')).split(',') : null,
+				tls_insecure: parseInsecure(params),
+				tls_reality: (params.get('security') === 'reality') ? '1' : '0',
+				tls_reality_public_key: params.get('pbk') ? decodeURIComponent(params.get('pbk')) : null,
+				tls_reality_short_id: params.get('sid'),
+				tls_utls: features.with_utls ? params.get('fp') : null
 			};
 
 			break;
@@ -80,10 +148,13 @@ function parseShareLink(uri, features) {
 				label: url.hash ? decodeURIComponent(url.hash.slice(1)) : null,
 				type: 'http',
 				address: url.hostname,
-				port: url.port || '80',
+				port: url.port || ((uri[0] === 'https') ? '443' : '80'),
 				username: url.username ? decodeURIComponent(url.username) : null,
 				password: url.password ? decodeURIComponent(url.password) : null,
-				tls: (uri[0] === 'https') ? '1' : '0'
+				tls: (uri[0] === 'https') ? '1' : '0',
+				tls_sni: url.searchParams.get('sni'),
+				tls_alpn: url.searchParams.get('alpn') ? decodeURIComponent(url.searchParams.get('alpn')).split(',') : null,
+				tls_insecure: parseInsecure(url.searchParams)
 			};
 
 			break;
@@ -100,7 +171,7 @@ function parseShareLink(uri, features) {
 				label: url.hash ? decodeURIComponent(url.hash.slice(1)) : null,
 				type: 'hysteria',
 				address: url.hostname,
-				port: url.port || '80',
+				port: url.port || '443',
 				hysteria_protocol: params.get('protocol') || 'udp',
 				hysteria_auth_type: params.get('auth') ? 'string' : null,
 				hysteria_auth_payload: params.get('auth'),
@@ -109,8 +180,8 @@ function parseShareLink(uri, features) {
 				hysteria_up_mbps: params.get('upmbps'),
 				tls: '1',
 				tls_sni: params.get('peer'),
-				tls_alpn: params.get('alpn'),
-				tls_insecure: (params.get('insecure') === '1') ? '1' : '0'
+				tls_alpn: params.get('alpn') ? decodeURIComponent(params.get('alpn')).split(',') : null,
+				tls_insecure: parseInsecure(params)
 			};
 
 			break;
@@ -127,7 +198,7 @@ function parseShareLink(uri, features) {
 				label: url.hash ? decodeURIComponent(url.hash.slice(1)) : null,
 				type: 'hysteria2',
 				address: url.hostname,
-				port: url.port || '80',
+				port: url.port || '443',
 				password: url.username ? (
 					decodeURIComponent(url.username + (url.password ? (':' + url.password) : ''))
 				) : null,
@@ -135,7 +206,7 @@ function parseShareLink(uri, features) {
 				hysteria_obfs_password: params.get('obfs-password'),
 				tls: '1',
 				tls_sni: params.get('sni'),
-				tls_insecure: params.get('insecure') ? '1' : '0'
+				tls_insecure: parseInsecure(params)
 			};
 
 			break;
@@ -150,10 +221,10 @@ function parseShareLink(uri, features) {
 				label: url.hash ? decodeURIComponent(url.hash.slice(1)) : null,
 				type: 'socks',
 				address: url.hostname,
-				port: url.port || '80',
+				port: url.port || '1080',
 				username: url.username ? decodeURIComponent(url.username) : null,
 				password: url.password ? decodeURIComponent(url.password) : null,
-				socks_version: (uri[0].includes('4')) ? '4' : '5'
+				socks_version: (uri[0] === 'socks4a') ? '4a' : ((uri[0].includes('4')) ? '4' : '5')
 			};
 
 			break;
@@ -183,13 +254,15 @@ function parseShareLink(uri, features) {
 						userinfo = [userinfo[0], userinfo.slice(1).join(':')]
 				}
 
-				if (!hp.shadowsocks_encrypt_methods.includes(userinfo[0]))
+				if (!hp.shadowsocks_encrypt_methods.concat(['aes-128-ctr', 'aes-192-ctr', 'aes-256-ctr', 'aes-128-cfb', 'aes-192-cfb', 'aes-256-cfb', 'chacha20', 'chacha20-ietf', 'rc4-md5']).includes(userinfo[0]))
 					return null;
 
 				let plugin, plugin_opts;
 				if (url.search && url.searchParams.get('plugin')) {
 					let plugin_info = url.searchParams.get('plugin').split(';');
-					plugin = plugin_info[0];
+					plugin = (plugin_info[0] === 'simple-obfs') ? 'obfs-local' : plugin_info[0];
+					if (!['obfs-local', 'v2ray-plugin'].includes(plugin))
+						plugin = null;
 					plugin_opts = (plugin_info.length > 1) ? plugin_info.slice(1).join(';') : null;
 				}
 
@@ -197,7 +270,7 @@ function parseShareLink(uri, features) {
 					label: url.hash ? decodeURIComponent(url.hash.slice(1)) : null,
 					type: 'shadowsocks',
 					address: url.hostname,
-					port: url.port || '80',
+					port: url.port || '8388',
 					shadowsocks_encrypt_method: userinfo[0],
 					password: userinfo[1],
 					shadowsocks_plugin: plugin,
@@ -234,15 +307,29 @@ function parseShareLink(uri, features) {
 				label: url.hash ? decodeURIComponent(url.hash.slice(1)) : null,
 				type: 'trojan',
 				address: url.hostname,
-				port: url.port || '80',
+				port: url.port || '443',
 				password: decodeURIComponent(url.username),
-				transport: params.get('type') !== 'tcp' ? params.get('type') : null,
+				transport: normalizeTransport(params.get('type')),
 				tls: '1',
-				tls_sni: params.get('sni')
+				tls_sni: params.get('sni'),
+				tls_alpn: params.get('alpn') ? decodeURIComponent(params.get('alpn')).split(',') : null,
+				tls_utls: features.with_utls ? params.get('fp') : null,
+				tls_insecure: parseInsecure(params),
+				xhttp_mode: (normalizeTransport(params.get('type')) === 'xhttp') ? normalizeXhttpMode(params.get('mode')) : null,
+				xhttp_extra: (normalizeTransport(params.get('type')) === 'xhttp') ? decodeXhttpExtra(params.get('extra')) : null
 			};
-			switch (params.get('type')) {
+			switch (config.transport) {
 			case 'grpc':
 				config.grpc_servicename = params.get('serviceName');
+				break;
+			case 'http':
+				config.http_host = params.get('host') ? decodeURIComponent(params.get('host')).split(',') : null;
+				config.http_path = params.get('path') ? decodeURIComponent(params.get('path')) : null;
+				break;
+			case 'httpupgrade':
+			case 'xhttp':
+				config.httpupgrade_host = params.get('host') ? decodeURIComponent(params.get('host')) : null;
+				config.http_path = params.get('path') ? decodeURIComponent(params.get('path')) : null;
 				break;
 			case 'ws':
 				config.ws_host = params.get('host') ? decodeURIComponent(params.get('host')) : null;
@@ -258,21 +345,22 @@ function parseShareLink(uri, features) {
 			params = url.searchParams;
 
 			/* Check if uuid exists */
-			if (!url.username)
+			if (!url.username || !features.with_quic)
 				return null;
 
 			config = {
 				label: url.hash ? decodeURIComponent(url.hash.slice(1)) : null,
 				type: 'tuic',
 				address: url.hostname,
-				port: url.port || '80',
+				port: url.port || '443',
 				uuid: url.username,
 				password: url.password ? decodeURIComponent(url.password) : null,
-				tuic_congestion_control: params.get('congestion_control'),
+				tuic_congestion_control: params.get('congestion_control') ? params.get('congestion_control').replace('-', '_') : null,
 				tuic_udp_relay_mode: params.get('udp_relay_mode'),
 				tls: '1',
 				tls_sni: params.get('sni'),
-				tls_alpn: params.get('alpn') ? decodeURIComponent(params.get('alpn')).split(',') : null
+				tls_alpn: params.get('alpn') ? decodeURIComponent(params.get('alpn')).split(',') : null,
+				tls_insecure: parseInsecure(params)
 			};
 
 			break;
@@ -294,27 +382,29 @@ function parseShareLink(uri, features) {
 				label: url.hash ? decodeURIComponent(url.hash.slice(1)) : null,
 				type: 'vless',
 				address: url.hostname,
-				port: url.port || '80',
+				port: url.port || '443',
 				uuid: url.username,
-				transport: params.get('type') !== 'tcp' ? params.get('type') : null,
+				transport: normalizeTransport(params.get('type')),
 				tls: ['tls', 'xtls', 'reality'].includes(params.get('security')) ? '1' : '0',
 				tls_sni: params.get('sni'),
 				tls_alpn: params.get('alpn') ? decodeURIComponent(params.get('alpn')).split(',') : null,
 				tls_reality: (params.get('security') === 'reality') ? '1' : '0',
 				tls_reality_public_key: params.get('pbk') ? decodeURIComponent(params.get('pbk')) : null,
 				tls_reality_short_id: params.get('sid'),
-				tls_utls: features.with_utls ? params.get('fp') : null,
-				vless_flow: ['tls', 'reality'].includes(params.get('security')) ? params.get('flow') : null,
-				xhttp_mode: (params.get('type') === 'xhttp') ? (params.get('mode') || 'stream-up') : null,
-				xhttp_extra: (params.get('type') === 'xhttp' && params.get('extra')) ? hp.decodeBase64Str(params.get('extra')) : null
+				tls_utls: features.with_utls ? ((params.get('security') === 'reality' && (!params.get('fp') || ['360', 'android'].includes(params.get('fp')))) ? 'chrome' : params.get('fp')) : null,
+				tls_insecure: parseInsecure(params),
+				vless_flow: ['tls', 'xtls', 'reality'].includes(params.get('security')) ? params.get('flow') : null,
+				xhttp_mode: (normalizeTransport(params.get('type')) === 'xhttp') ? normalizeXhttpMode(params.get('mode')) : null,
+				xhttp_extra: (normalizeTransport(params.get('type')) === 'xhttp') ? decodeXhttpExtra(params.get('extra')) : null
 			};
-			switch (params.get('type')) {
+			switch (config.transport) {
 			case 'grpc':
 				config.grpc_servicename = params.get('serviceName');
 				break;
 			case 'http':
-			case 'tcp':
+			case null:
 				if (config.transport === 'http' || params.get('headerType') === 'http') {
+					config.transport = 'http';
 					config.http_host = params.get('host') ? decodeURIComponent(params.get('host')).split(',') : null;
 					config.http_path = params.get('path') ? decodeURIComponent(params.get('path')) : null;
 				}
@@ -359,22 +449,25 @@ function parseShareLink(uri, features) {
 				label: uri.ps,
 				type: 'vmess',
 				address: uri.add,
-				port: uri.port,
+				port: uri.port || ((['tls', 'true', '1'].includes(String(uri.tls))) ? '443' : '80'),
 				uuid: uri.id,
 				vmess_alterid: uri.aid,
 				vmess_encrypt: uri.scy || 'auto',
-				transport: (uri.net !== 'tcp') ? uri.net : null,
-				tls: uri.tls === 'tls' ? '1' : '0',
+				vmess_global_padding: '1',
+				transport: normalizeTransport(uri.net),
+				xhttp_mode: (normalizeTransport(uri.net) === 'xhttp') ? normalizeXhttpMode(uri.mode) : null,
+				xhttp_extra: (normalizeTransport(uri.net) === 'xhttp') ? decodeXhttpExtra(uri.extra) : null,
+				tls: ['tls', 'true', '1'].includes(String(uri.tls)) ? '1' : '0',
 				tls_sni: uri.sni || uri.host,
 				tls_alpn: uri.alpn ? uri.alpn.split(',') : null,
 				tls_utls: features.with_utls ? uri.fp : null
 			};
-			switch (uri.net) {
+			switch (config.transport) {
 			case 'grpc':
 				config.grpc_servicename = uri.path;
 				break;
-			case 'h2':
-			case 'tcp':
+			case 'http':
+			case null:
 				if (uri.net === 'h2' || uri.type === 'http') {
 					config.transport = 'http';
 					config.http_host = uri.host ? uri.host.split(',') : null;
@@ -382,6 +475,7 @@ function parseShareLink(uri, features) {
 				}
 				break;
 			case 'httpupgrade':
+			case 'xhttp':
 				config.httpupgrade_host = uri.host;
 				config.http_path = uri.path;
 				break;
@@ -496,12 +590,26 @@ function renderNodeSettings(section, data, features, main_node, routing_mode) {
 	o.validate = function(section_id, value) {
 		if (section_id) {
 			let type = this.section.formvalue(section_id, 'type');
-			let required_type = [ 'anytls', 'shadowsocks', 'shadowtls', 'trojan' ];
+			let required_type = [ 'anytls', 'hysteria2', 'shadowsocks', 'shadowtls', 'trojan' ];
 
 			if (required_type.includes(type)) {
 				if (type === 'shadowsocks') {
 					let encmode = this.section.formvalue(section_id, 'shadowsocks_encrypt_method');
 					if (encmode === 'none')
+						return true;
+					let key_length = hp.shadowsocks_encrypt_length[encmode];
+					if (key_length && value) {
+						try {
+							if (atob(value).length !== key_length)
+								return _('Expecting: %s').format(_('base64-encoded %s-byte key').format(key_length));
+						} catch (e) {
+							return _('Expecting: %s').format(_('base64-encoded %s-byte key').format(key_length));
+						}
+					}
+				}
+				if (type === 'shadowtls') {
+					let version = this.section.formvalue(section_id, 'shadowtls_version');
+					if (!version || version === '1')
 						return true;
 				}
 				if (!value)
@@ -514,11 +622,16 @@ function renderNodeSettings(section, data, features, main_node, routing_mode) {
 	o.modalonly = true;
 
 	/* Direct config */
-	o = s.option(form.ListValue, 'proxy_protocol', _('Proxy protocol'),
-		_('Write proxy protocol in the connection header.'));
-	o.value('', _('Disable'));
-	o.value('1', _('v1'));
-	o.value('2', _('v2'));
+
+	o = s.option(form.Value, 'override_address', _('Override address'),
+		_('Override the destination address. Only applied when this node is used directly, not as a URLTest/Fallback member.'));
+	o.datatype = 'host';
+	o.depends('type', 'direct');
+	o.modalonly = true;
+
+	o = s.option(form.Value, 'override_port', _('Override port'),
+		_('Override the destination port.'));
+	o.datatype = 'port';
 	o.depends('type', 'direct');
 	o.modalonly = true;
 
@@ -668,6 +781,16 @@ function renderNodeSettings(section, data, features, main_node, routing_mode) {
 	o.default = '1';
 	o.depends('type', 'shadowtls');
 	o.rmempty = false;
+	o.modalonly = true;
+
+	o = s.option(form.ListValue, 'shadowtls_detour_node', _('Detour node'),
+		_('The node wrapped by ShadowTLS (for example a Shadowsocks node). Required when this node is used on its own.'));
+	o.value('', _('None'));
+	uci.sections(data[0], 'node', (res) => {
+		if (res.type !== 'shadowtls' && res.type !== 'direct')
+			o.value(res['.name'], String.format('[%s] %s', res.type, res.label || res['.name']));
+	});
+	o.depends('type', 'shadowtls');
 	o.modalonly = true;
 
 	/* Socks config */
@@ -968,10 +1091,12 @@ function renderNodeSettings(section, data, features, main_node, routing_mode) {
 	o.validate = L.bind(hp.validateBase64Key, this, 44);
 	o.modalonly = true;
 
-	o = s.option(form.DynamicList, 'wireguard_reserved', _('Reserved field bytes'));
-	o.datatype = 'integer';
+	o = s.option(form.DynamicList, 'wireguard_allowed_ips', _('Allowed IPs'),
+		_('List of IP prefixes routed through the peer. Defaults to 0.0.0.0/0 and ::/0 if empty.'));
+	o.datatype = 'cidr';
 	o.depends('type', 'wireguard');
 	o.modalonly = true;
+
 
 	o = s.option(form.Value, 'wireguard_mtu', _('MTU'));
 	o.datatype = 'range(0,9000)';
@@ -1061,7 +1186,7 @@ function renderNodeSettings(section, data, features, main_node, routing_mode) {
 			let type = this.map.lookupOption('type', section_id)[0].formvalue(section_id);
 			let tls = this.map.findElement('id', 'cbid.homeproxy.%s.tls'.format(section_id)).firstElementChild;
 
-			if (['anytls', 'hysteria', 'hysteria2', 'shadowtls', 'tuic'].includes(type)) {
+			if (['anytls', 'hysteria', 'hysteria2', 'shadowtls', 'trojan', 'tuic'].includes(type)) {
 				tls.checked = true;
 				tls.disabled = true;
 			} else {
@@ -1297,7 +1422,12 @@ return view.extend({
 								let packet_encoding = uci.get(data[0], 'subscription', 'packet_encoding');
 								let imported_node = 0;
 								input_links.forEach((l) => {
-									let config = parseShareLink(l, features);
+									let config = null;
+									try {
+										config = parseShareLink(l, features);
+									} catch (e) {
+										config = null;
+									}
 									if (config) {
 										if (config.tls === '1' && allow_insecure === '1')
 											config.tls_insecure = '1'
@@ -1306,8 +1436,16 @@ return view.extend({
 
 										let nameHash = hp.calcStringMD5(config.label);
 										let sid = uci.add(data[0], 'node', nameHash);
+										/* Remove stale options from a previous import of the
+											 * same label so old fields cannot leak. */
+										let existing = uci.get(data[0], sid) || {};
+										Object.keys(existing).forEach((k) => {
+											if (!(k in config) && k !== '.type' && k !== '.name')
+												uci.unset(data[0], sid, k);
+										});
 										Object.keys(config).forEach((k) => {
-											uci.set(data[0], sid, k, config[k]);
+											if (config[k] !== null && config[k] !== undefined)
+												uci.set(data[0], sid, k, config[k]);
 										});
 										imported_node++;
 									}
