@@ -139,7 +139,7 @@ const methods = {
 			if (system('pidof sing-box >/dev/null 2>&1') !== 0)
 				return { delay: -1, error: 'sing-box not running' };
 
-			const url = 'http://127.0.0.1:19090/proxies/' + tag + '/delay?timeout=5000&url=https%3A%2F%2Fwww.gstatic.com%2Fgenerate_204';
+			const url = 'http://127.0.0.1:19090/proxies/' + tag + '/delay?timeout=5000&url=http%3A%2F%2Fwww.gstatic.com%2Fgenerate_204';
 			const fd = popen('/usr/bin/wget -qT8 -O- ' + shellquote(url) + ' 2>/dev/null');
 			if (!fd)
 				return { delay: -1, error: 'API unavailable' };
@@ -234,24 +234,34 @@ const methods = {
 				if (!api_up)
 					die('temporary sing-box instance did not start');
 
-				let probe = 'rm -rf ' + resdir + '; mkdir -p ' + resdir + '; i=0;';
-				for (let node in nodes) {
-					const url = 'http://127.0.0.1:' + port + '/proxies/cfg-' + node +
-						'-out/delay?timeout=5000&url=https%3A%2F%2Fwww.gstatic.com%2Fgenerate_204';
-					probe += ' /usr/bin/wget -qT8 -O ' + resdir + '/' + node + ' ' +
-						shellquote(url) + ' 2>/dev/null & i=$((i+1));' +
-						' [ $((i % 8)) -eq 0 ] && wait;';
-				}
-				probe += ' wait';
-				system(probe);
+				/* Two rounds: the first warms DNS cache, QUIC/TLS session
+				   and CDN edge selection; report the better (warm) value,
+				   matching how desktop clients measure on a live core.
+				   Batches of 4 avoid CPU/bandwidth contention on routers. */
+				for (let round = 0; round < 2; round++) {
+					let probe = 'rm -rf ' + resdir + '; mkdir -p ' + resdir + '; i=0;';
+					for (let node in nodes) {
+						const url = 'http://127.0.0.1:' + port + '/proxies/cfg-' + node +
+							'-out/delay?timeout=5000&url=http%3A%2F%2Fwww.gstatic.com%2Fgenerate_204';
+						probe += ' /usr/bin/wget -qT8 -O ' + resdir + '/' + node + ' ' +
+							shellquote(url) + ' 2>/dev/null & i=$((i+1));' +
+							' [ $((i % 4)) -eq 0 ] && wait;';
+					}
+					probe += ' wait';
+					system(probe);
 
-				for (let node in nodes) {
-					const output = readfile(resdir + '/' + node) || '';
-					const delay = match(output, /"delay"\s*:\s*(\d+)/);
-					const msg = match(output, /"message"\s*:\s*"([^"]+)"/);
-					results[node] = delay ? { delay: int(delay[1]) } :
-						{ delay: -1, error: msg ? msg[1] : 'timeout' };
+					for (let node in nodes) {
+						const output = readfile(resdir + '/' + node) || '';
+						const delay = match(output, /"delay"\s*:\s*(\d+)/);
+						const msg = match(output, /"message"\s*:\s*"([^"]+)"/);
+						const cur = delay ? { delay: int(delay[1]) } :
+							{ delay: -1, error: msg ? msg[1] : 'timeout' };
+						const prev = results[node];
+						if (!prev || (cur.delay >= 0 && (prev.delay < 0 || cur.delay < prev.delay)))
+							results[node] = cur;
+					}
 				}
+
 			} catch (e) {
 				error = '' + e;
 			}
