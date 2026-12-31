@@ -647,6 +647,20 @@ function renderNodeSettings(section, data, features, main_node, routing_mode) {
 	o.inputtitle = function(section_id) {
 		return formatNodeDelay(section_id);
 	};
+	/* Tab switches re-render the grid; paint the saved result right away
+	 * instead of flashing the default 'Test' label first. */
+	o.renderWidget = function(section_id, option_index, cfgvalue) {
+		const widget = form.Button.prototype.renderWidget.apply(this, arguments);
+		const btn = widget.querySelector?.('button') || widget;
+		const result = nodeDelayState.results[section_id];
+		if (result != null) {
+			setButtonText(btn, formatNodeDelay(section_id));
+			btn.title = result.error || '';
+			btn.style.color = result.delay >= 0 ?
+				'var(--success-color, #2e8b57)' : 'var(--error-color, #d9534f)';
+		}
+		return widget;
+	};
 	o.onclick = function(ev, section_id) {
 		return testNodeDelays([section_id], null);
 	};
