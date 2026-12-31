@@ -46,6 +46,9 @@ fi
 
 cp -fpR "$PKG_DIR/htdocs"/* "$TEMP_PKG_DIR/www/"
 cp -fpR "$PKG_DIR/root"/* "$TEMP_PKG_DIR/"
+# init.d script must be executable; git mode is 644 and cp -p preserves it,
+# which made every apk upgrade lose +x and fail post-upgrade.
+chmod 0755 "$TEMP_PKG_DIR/etc/init.d/homeproxy"
 
 cat > "$TEMP_PKG_DIR/lib/upgrade/keep.d/$PKG_NAME" <<-EOF
 /etc/homeproxy/certs/
@@ -72,6 +75,10 @@ if [ "$PKG_MGR" == "apk" ]; then
 export root="\${IPKG_INSTROOT}"
 export pkgname="$PKG_NAME"
 add_group_and_user
+chmod 0755 "\${IPKG_INSTROOT}/etc/init.d/homeproxy" 2>/dev/null
+# Remove stale .apk-new leftovers for non-config files; only the UCI
+# config is a conffile and may legitimately produce .apk-new.
+find "\${IPKG_INSTROOT}/etc/homeproxy" "\${IPKG_INSTROOT}/usr/share/rpcd" -name '*.apk-new' -delete 2>/dev/null
 default_postinst
 [ -n "\${IPKG_INSTROOT}" ] || {
 	rm -f /tmp/luci-indexcache.*
@@ -90,6 +97,10 @@ export PKG_UPGRADE=1
 export root="\${IPKG_INSTROOT}"
 export pkgname="$PKG_NAME"
 add_group_and_user
+chmod 0755 "\${IPKG_INSTROOT}/etc/init.d/homeproxy" 2>/dev/null
+# Remove stale .apk-new leftovers for non-config files; only the UCI
+# config is a conffile and may legitimately produce .apk-new.
+find "\${IPKG_INSTROOT}/etc/homeproxy" "\${IPKG_INSTROOT}/usr/share/rpcd" -name '*.apk-new' -delete 2>/dev/null
 default_postinst
 [ -n "\${IPKG_INSTROOT}" ] || {
 	rm -f /tmp/luci-indexcache.*
