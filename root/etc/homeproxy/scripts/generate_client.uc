@@ -716,7 +716,9 @@ function generate_outbound(node) {
 				config: node.tls_ech_config,
 				config_path: node.tls_ech_config_path
 			} : null,
-			utls: (!isEmpty(node.tls_utls) && !(node.type in ['hysteria', 'hysteria2', 'tuic'])) ? {
+			/* uTLS is TCP-only; it breaks XHTTP over h3/QUIC. Keep it for h2. */
+			utls: (!isEmpty(node.tls_utls) && !(node.type in ['hysteria', 'hysteria2', 'tuic']) &&
+				!(node.transport === 'xhttp' && type(tls_alpn) === 'array' && ('h3' in tls_alpn))) ? {
 				enabled: true,
 				fingerprint: node.tls_utls
 			} : null,
