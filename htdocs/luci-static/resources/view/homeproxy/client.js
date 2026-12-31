@@ -55,9 +55,17 @@ const callOutboundDelay = rpc.declare({
 const outboundDelayState = {
 	lastTest: 0,
 	inFlight: false,
-	results: {},
+	results: (() => {
+		try { return JSON.parse(sessionStorage.getItem('homeproxy-delay-results') || '{}'); }
+		catch (e) { return {}; }
+	})(),
 	current: null
 };
+
+function saveOutboundDelayResults() {
+	try { sessionStorage.setItem('homeproxy-delay-results', JSON.stringify(outboundDelayState.results)); }
+	catch (e) {}
+}
 
 function getServiceStatus() {
 	return L.resolveDefault(callServiceList('homeproxy'), {}).then((res) => {
@@ -202,7 +210,6 @@ return view.extend({
 				return Promise.resolve(running).then((isRunning) => {
 					if (!isRunning || !['urltest', 'fallback'].includes(strategy)) {
 						outboundDelayState.current = null;
-						Object.keys(delayResults).forEach((key) => delete delayResults[key]);
 						updateDelayLabels(delayResults);
 						return;
 					}
@@ -224,6 +231,7 @@ return view.extend({
 						return Promise.all(batch.map((tag) => callOutboundDelay('cfg-' + tag + '-out').then((res) => [tag, Number.isInteger(res.delay) ? res.delay : -1]).catch(() => [tag, -1])))
 						.then((values) => {
 							values.forEach(([tag, delay]) => delayResults[tag] = delay);
+							saveOutboundDelayResults();
 							updateDelayLabels(delayResults);
 							return offset + 3 < tags.length ? testBatch(offset + 3) : null;
 						});
