@@ -134,13 +134,12 @@ return view.extend({
 		s.tab('routing', _('Routing Settings'));
 
 		o = s.taboption('routing', form.ListValue, 'main_node', _('Main node'));
-		o.value('nil', _('Disable'));
 		o.value('urltest', _('Automatic Test (URLTest)'));
 		if (features.version?.includes('-extended-'))
 			o.value('fallback', _('Fallback'));
 		for (let i in proxy_nodes)
 			o.value(i, proxy_nodes[i]);
-		o.default = 'nil';
+		o.default = 'urltest';
 		o.depends({'routing_mode': 'custom', '!reverse': true});
 		o.rmempty = false;
 
@@ -383,6 +382,19 @@ return view.extend({
 		o = s.taboption('routing', form.Flag, 'ipv6_support', _('IPv6 support'));
 		o.default = o.enabled;
 		o.rmempty = false;
+
+		o = s.taboption('routing', form.Flag, 'enabled', _('Enable'),
+		_('Enable the client service. The selected main node is kept while disabled.'));
+		o.default = o.disabled;
+		o.rmempty = false;
+		o.load = function(section_id) {
+		const enabled = uci.get('homeproxy', section_id, 'enabled');
+		if (enabled != null)
+			return enabled;
+		/* Legacy configs: service was on iff a main node was selected. */
+		const main_node = uci.get('homeproxy', section_id, 'main_node');
+		return (main_node && main_node !== 'nil') ? '1' : '0';
+	};
 
 		/* Custom routing settings start */
 		/* Routing settings start */

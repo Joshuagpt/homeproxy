@@ -504,6 +504,19 @@ if (routing_mode !== 'custom') {
 	domain_strategy = uci.get(uciconfig, uciroutingsetting, 'domain_strategy');
 }
 
+/*
+ * Client enable switch: while disabled, generate no client outbounds
+ * but keep the main node selection in UCI. Legacy configs without the
+ * option were enabled iff a main node (not "nil") was selected.
+ */
+let client_enabled = uci.get(uciconfig, ucimain, 'enabled');
+if (isEmpty(client_enabled))
+	client_enabled = (!isEmpty(main_node) || !isEmpty(default_outbound)) ? '1' : '0';
+if (client_enabled !== '1') {
+	main_node = 'nil';
+	default_outbound = 'nil';
+}
+
 const proxy_mode = uci.get(uciconfig, ucimain, 'proxy_mode') || 'redirect_tproxy',
       default_interface = uci.get(uciconfig, ucicontrol, 'bind_interface');
 

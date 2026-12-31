@@ -615,6 +615,7 @@ function renderNodeSettings(section, data, features, main_node, routing_mode) {
 		}
 		o.onclick = function(ev, section_id) {
 			uci.set(data[0], 'config', 'main_node', section_id);
+			uci.set(data[0], 'config', 'enabled', '1');
 
 			return this.map.save(null, true).then(() => {
 				ui.changes.apply(true);
@@ -1748,7 +1749,8 @@ return view.extend({
 				uci.remove(data[0], subnodes[i]);
 
 			if (subnodes.includes(uci.get(data[0], 'config', 'main_node')))
-				uci.set(data[0], 'config', 'main_node', 'nil');
+				uci.set(data[0], 'config', 'main_node', 'urltest');
+				uci.set(data[0], 'config', 'enabled', '0');
 
 			if (subnodes.includes(uci.get(data[0], 'config', 'main_udp_node')))
 				uci.set(data[0], 'config', 'main_udp_node', 'nil');
