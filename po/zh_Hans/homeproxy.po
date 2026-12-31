@@ -3119,3 +3119,24 @@ msgstr "高级 XHTTP 参数（JSON）"
 
 msgid "Optional sing-box-extended XHTTP transport fields as a JSON object. Imported VLESS XHTTP links may provide these through the extra parameter. Values here override the corresponding basic fields."
 msgstr "可选的 sing-box-extended XHTTP 传输参数，使用 JSON 对象填写。导入的 VLESS XHTTP 分享链接也可通过 extra 参数携带这些内容。此处的值会覆盖对应的基础字段。"
+
+msgid "Delay"
+msgstr "延迟"
+
+msgid "Test"
+msgstr "测试"
+
+msgid "Testing..."
+msgstr "测试中..."
+
+msgid "Node delay"
+msgstr "节点延迟"
+
+msgid "Test all nodes"
+msgstr "测试全部节点"
+
+msgid "Manually test node latency via a temporary sing-box instance. Save nodes before testing."
+msgstr "通过临时 sing-box 实例手动测试节点延迟。测试前请先保存节点。"
+
+msgid "Node delay test failed: %s"
+msgstr "节点延迟测试失败：%s"

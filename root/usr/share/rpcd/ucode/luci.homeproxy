@@ -161,6 +161,91 @@ const methods = {
 		}
 	},
 
+
+	/*
+	 * Manual node delay test for nodes that may not be part of the
+	 * running client config: generate a minimal config with only the
+	 * requested nodes, run a temporary sing-box instance with its own
+	 * Clash API port, probe all nodes in parallel (batches of 8), then
+	 * tear the instance down. args.nodes is a comma-separated list of
+	 * UCI node section names.
+	 */
+	node_delay: {
+		args: { nodes: 'nodes' },
+		call: function(req) {
+			const nodes = split(req.args?.nodes || '', ',');
+			if (!length(nodes) || length(nodes) > 128)
+				return { error: 'illegal node list' };
+
+			const config = cursor();
+			config.load('homeproxy');
+			for (let node in nodes) {
+				if (!match(node, /^[A-Za-z0-9_]+$/) || !config.get('homeproxy', node, 'type'))
+					return { error: 'unknown node: ' + node };
+			}
+
+			const lock = RUN_DIR + '/node-test.lock';
+			const cfg = RUN_DIR + '/node-test.json';
+			const pidfile = RUN_DIR + '/node-test.pid';
+			const resdir = RUN_DIR + '/node-test-results';
+			const port = '19091';
+
+			system('mkdir -p ' + RUN_DIR);
+			if (system('mkdir ' + shellquote(lock) + ' 2>/dev/null') !== 0)
+				return { error: 'another node delay test is running' };
+
+			let results = {};
+			let error = null;
+
+			try {
+				const gen = system('HP_NODE_TEST_PORT=' + port +
+					' HP_NODE_TEST_OUTPUT=' + shellquote(cfg) +
+					' ucode -S ' + HP_DIR + '/scripts/generate_client.uc --node-test ' +
+					join(' ', nodes) + ' 2>/dev/null');
+				if (gen !== 0 || system('/usr/bin/sing-box check -c ' + shellquote(cfg) + ' 2>/dev/null') !== 0)
+					die('failed to generate a valid test config');
+
+				system('/usr/bin/sing-box run -c ' + shellquote(cfg) +
+					' >/dev/null 2>&1 & echo $! > ' + shellquote(pidfile));
+
+				let api_up = false;
+				for (let i = 0; i < 30 && !api_up; i++)
+					api_up = (system('/usr/bin/wget -qT1 -O /dev/null http://127.0.0.1:' + port + '/version 2>/dev/null') === 0);
+				if (!api_up)
+					die('temporary sing-box instance did not start');
+
+				let probe = 'rm -rf ' + resdir + '; mkdir -p ' + resdir + '; i=0;';
+				for (let node in nodes) {
+					const url = 'http://127.0.0.1:' + port + '/proxies/cfg-' + node +
+						'-out/delay?timeout=5000&url=https%3A%2F%2Fwww.gstatic.com%2Fgenerate_204';
+					probe += ' /usr/bin/wget -qT8 -O ' + resdir + '/' + node + ' ' +
+						shellquote(url) + ' 2>/dev/null & i=$((i+1));' +
+						' [ $((i % 8)) -eq 0 ] && wait;';
+				}
+				probe += ' wait';
+				system(probe);
+
+				for (let node in nodes) {
+					const output = readfile(resdir + '/' + node) || '';
+					const delay = match(output, /"delay"\s*:\s*(\d+)/);
+					const msg = match(output, /"message"\s*:\s*"([^"]+)"/);
+					results[node] = delay ? { delay: int(delay[1]) } :
+						{ delay: -1, error: msg ? msg[1] : 'timeout' };
+				}
+			} catch (e) {
+				error = '' + e;
+			}
+
+			const pid = trim(readfile(pidfile) || '');
+			if (match(pid, /^\d+$/))
+				system('kill ' + pid + ' 2>/dev/null');
+			system('rm -rf ' + shellquote(cfg) + ' ' + shellquote(pidfile) + ' ' +
+				shellquote(resdir) + ' ' + shellquote(lock));
+
+			return error ? { error } : { results };
+		}
+	},
+
 	connection_check: {
 		args: { site: 'site' },
 		call: function(req) {

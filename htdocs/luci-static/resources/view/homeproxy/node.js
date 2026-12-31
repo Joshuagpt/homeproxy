@@ -7,12 +7,101 @@
 'use strict';
 'require form';
 'require fs';
+'require rpc';
 'require uci';
 'require ui';
 'require view';
 
 'require homeproxy as hp';
 'require tools.widgets as widgets';
+
+const callNodeDelay = rpc.declare({
+	object: 'luci.homeproxy',
+	method: 'node_delay',
+	params: ['nodes'],
+	expect: { '': {} }
+});
+
+/* Manual delay test state, kept across LuCI tab re-renders. */
+const nodeDelayState = { results: {}, testing: false };
+
+function formatNodeDelay(section_id) {
+	const result = nodeDelayState.results[section_id];
+	if (result == null)
+		return _('Test');
+	return result.delay >= 0 ? result.delay + ' ms' : _('Timeout');
+}
+
+function updateNodeDelayButton(section_id) {
+	const el = document.getElementById('cbid.homeproxy.' + section_id + '._delay');
+	const btn = el?.querySelector('button') || el;
+	if (!btn)
+		return;
+	const result = nodeDelayState.results[section_id];
+	btn.textContent = formatNodeDelay(section_id);
+	btn.title = result?.error || '';
+	btn.style.color = result == null ? '' :
+		(result.delay >= 0 ? 'var(--success-color, #2e8b57)' : 'var(--error-color, #d9534f)');
+}
+
+/* Probe the given node sections via a temporary sing-box instance on
+ * the router; works whether or not the client service is running and
+ * whether or not the nodes are part of the running config. Nodes must
+ * be saved first, the backend reads them from UCI. */
+function testNodeDelays(section_ids, trigger_btn) {
+	if (nodeDelayState.testing || !section_ids.length)
+		return Promise.resolve();
+
+	nodeDelayState.testing = true;
+	if (trigger_btn) {
+		trigger_btn.disabled = true;
+		trigger_btn.textContent = _('Testing...');
+	}
+	section_ids.forEach((section_id) => {
+		delete nodeDelayState.results[section_id];
+		const el = document.getElementById('cbid.homeproxy.' + section_id + '._delay');
+		const btn = el?.querySelector('button') || el;
+		if (btn) {
+			btn.disabled = true;
+			btn.textContent = _('Testing...');
+			btn.style.color = '';
+		}
+	});
+
+	return callNodeDelay(section_ids.join(',')).then((res) => {
+		if (res?.error) {
+			ui.addNotification(null, E('p', _('Node delay test failed: %s').format(res.error)));
+		} else {
+			Object.assign(nodeDelayState.results, res?.results || {});
+		}
+	}).catch((err) => {
+		ui.addNotification(null, E('p', _('Node delay test failed: %s').format(err)));
+	}).finally(() => {
+		nodeDelayState.testing = false;
+		if (trigger_btn) {
+			trigger_btn.disabled = false;
+			trigger_btn.textContent = _('Test all nodes');
+		}
+		section_ids.forEach((section_id) => {
+			const el = document.getElementById('cbid.homeproxy.' + section_id + '._delay');
+			const btn = el?.querySelector('button') || el;
+			if (btn)
+				btn.disabled = false;
+			updateNodeDelayButton(section_id);
+		});
+	});
+}
+
+function addTestAllButton(s, tab, collect) {
+	const o = s.taboption(tab, form.Button, '_test_all_' + tab, _('Node delay'),
+		_('Manually test node latency via a temporary sing-box instance. Save nodes before testing.'));
+	o.inputstyle = 'apply';
+	o.inputtitle = _('Test all nodes');
+	o.onclick = function(ev) {
+		return testNodeDelays(collect(), ev.target);
+	};
+	return o;
+}
 
 function allowInsecureConfirm(ev, _section_id, value) {
 	if (value === '1' && !confirm(_('Are you sure to allow insecure?')))
@@ -532,6 +621,17 @@ function renderNodeSettings(section, data, features, main_node, routing_mode) {
 			});
 		}
 	}
+
+
+	o = s.option(form.Button, '_delay', _('Delay'));
+	o.editable = true;
+	o.modalonly = false;
+	o.inputtitle = function(section_id) {
+		return formatNodeDelay(section_id);
+	};
+	o.onclick = function(ev, section_id) {
+		return testNodeDelays([section_id], null);
+	};
 
 	o = s.option(form.Value, 'label', _('Label'));
 	o.load = L.bind(hp.loadDefaultLabel, this, data[0]);
@@ -1386,6 +1486,14 @@ return view.extend({
 		/* Node settings start */
 		/* User nodes start */
 		s.tab('node', _('Nodes'));
+		addTestAllButton(s, 'node', () => {
+			let nodes = [];
+			uci.sections(data[0], 'node', (res) => {
+				if (!subinfo.some((info) => info.hash === res.grouphash))
+					nodes.push(res['.name']);
+			});
+			return nodes;
+		});
 		o = s.taboption('node', form.SectionValue, '_node', form.GridSection, 'node');
 		ss = renderNodeSettings(o.subsection, data, features, main_node, routing_mode);
 		ss.addremove = true;
@@ -1504,6 +1612,14 @@ return view.extend({
 		/* Subscription nodes start */
 		for (const info of subinfo) {
 			s.tab('sub_' + info.hash, _('Sub (%s)').format(info.title));
+			addTestAllButton(s, 'sub_' + info.hash, () => {
+				let nodes = [];
+				uci.sections(data[0], 'node', (res) => {
+					if (res.grouphash === info.hash)
+						nodes.push(res['.name']);
+				});
+				return nodes;
+			});
 			o = s.taboption('sub_' + info.hash, form.SectionValue, '_sub_' + info.hash, form.GridSection, 'node');
 			ss = renderNodeSettings(o.subsection, data, features, main_node, routing_mode);
 			ss.filter = function(section_id) {
