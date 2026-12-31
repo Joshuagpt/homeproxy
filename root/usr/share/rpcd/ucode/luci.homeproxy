@@ -198,12 +198,15 @@ const methods = {
 			let error = null;
 
 			try {
+				const errlog = RUN_DIR + '/node-test.err';
 				const gen = system('HP_NODE_TEST_PORT=' + port +
 					' HP_NODE_TEST_OUTPUT=' + shellquote(cfg) +
-					' ucode -S ' + HP_DIR + '/scripts/generate_client.uc --node-test ' +
-					join(' ', nodes) + ' 2>/dev/null');
-				if (gen !== 0 || system('/usr/bin/sing-box check -c ' + shellquote(cfg) + ' 2>/dev/null') !== 0)
-					die('failed to generate a valid test config');
+					' ucode -S ' + HP_DIR + '/scripts/generate_client.uc node-test ' +
+					join(' ', nodes) + ' 2>' + shellquote(errlog));
+				if (gen !== 0)
+					die('failed to generate test config: ' + trim(readfile(errlog) || ''));
+				if (system('/usr/bin/sing-box check -c ' + shellquote(cfg) + ' 2>' + shellquote(errlog)) !== 0)
+					die('invalid test config: ' + trim(readfile(errlog) || ''));
 
 				system('/usr/bin/sing-box run -c ' + shellquote(cfg) +
 					' >/dev/null 2>&1 & echo $! > ' + shellquote(pidfile));
@@ -240,7 +243,7 @@ const methods = {
 			if (match(pid, /^\d+$/))
 				system('kill ' + pid + ' 2>/dev/null');
 			system('rm -rf ' + shellquote(cfg) + ' ' + shellquote(pidfile) + ' ' +
-				shellquote(resdir) + ' ' + shellquote(lock));
+				shellquote(resdir) + ' ' + shellquote(lock) + ' ' + shellquote(RUN_DIR + '/node-test.err'));
 
 			return error ? { error } : { results };
 		}
