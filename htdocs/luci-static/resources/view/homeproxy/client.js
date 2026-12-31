@@ -59,7 +59,7 @@ const outboundDelayState = {
 		try { return JSON.parse(sessionStorage.getItem('homeproxy-delay-results') || '{}'); }
 		catch (e) { return {}; }
 	})(),
-	current: null
+	current: (() => { try { return sessionStorage.getItem('homeproxy-delay-current') || null; } catch (e) { return null; } })()
 };
 
 function saveOutboundDelayResults() {
@@ -215,6 +215,7 @@ return view.extend({
 					}
 					callMainOutbound().then((res) => {
 						outboundDelayState.current = res?.now || null;
+						try { sessionStorage.setItem('homeproxy-delay-current', outboundDelayState.current || ''); } catch (e) {}
 						updateDelayLabels(delayResults);
 					}).catch(() => {});
 					const now = Date.now();
