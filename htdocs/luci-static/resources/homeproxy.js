@@ -13,6 +13,18 @@
 'require ui';
 
 return baseclass.extend({
+	/* Node list prefix distinguishing transport/security variants,
+	   e.g. [vless/xhttp], [vless/reality], [trojan/ws]. Plain
+	   protocols without variants keep [type]. */
+	nodePrefix: function(res) {
+		const parts = [res.type];
+		if (res.tls_reality === '1')
+			parts.push('reality');
+		else if (res.transport && res.transport !== 'tcp')
+			parts.push(res.transport);
+		return '[' + parts.join('/') + ']';
+	},
+
 	dns_strategy: {
 		'': _('Default'),
 		'prefer_ipv4': _('Prefer IPv4'),
