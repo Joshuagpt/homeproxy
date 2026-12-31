@@ -53,7 +53,7 @@ const callOutboundDelay = rpc.declare({
 
 /* Keep node delay results across LuCI tab re-renders. */
 const outboundDelayState = {
-	lastTest: 0,
+	lastTest: (() => { try { return +sessionStorage.getItem('homeproxy-delay-last') || 0; } catch (e) { return 0; } })(),
 	inFlight: false,
 	results: (() => {
 		try { return JSON.parse(sessionStorage.getItem('homeproxy-delay-results') || '{}'); }
@@ -226,6 +226,7 @@ return view.extend({
 						return;
 					outboundDelayState.inFlight = true;
 					outboundDelayState.lastTest = now;
+						try { sessionStorage.setItem('homeproxy-delay-last', String(now)); } catch (e) {}
 					const testBatch = (offset) => {
 						const batch = tags.slice(offset, offset + 3);
 						return Promise.all(batch.map((tag) => callOutboundDelay('cfg-' + tag + '-out').then((res) => [tag, Number.isInteger(res.delay) ? res.delay : -1]).catch(() => [tag, -1])))
