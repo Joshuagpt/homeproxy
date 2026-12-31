@@ -23,45 +23,31 @@ const callNodeDelay = rpc.declare({
 });
 
 /* Manual delay test state, kept across LuCI tab re-renders. */
-const nodeDelayState = { results: {}, testing: false };
+const nodeDelayState = {
+	results: (() => {
+		try { return JSON.parse(sessionStorage.getItem('homeproxy-node-delay') || '{}'); }
+		catch (e) { return {}; }
+	})(),
+	testing: false
+};
 
 function formatNodeDelay(section_id) {
 	const result = nodeDelayState.results[section_id];
 	if (result == null)
-		return _('Test');
+		return _('Not tested');
 	return result.delay >= 0 ? result.delay + ' ms' : _('Timeout');
 }
 
-function findNodeDelayButton(section_id) {
-	let el = document.getElementById('cbid.homeproxy.' + section_id + '._delay');
-	if (!el) {
-		/* GridSection nested in a SectionValue prefixes the option id. */
-		for (let cand of document.querySelectorAll('[id$="._delay"]')) {
-			if (cand.id.includes(section_id)) { el = cand; break; }
-		}
-	}
-	return el?.querySelector('button') || el;
-}
-
-function setButtonText(btn, text) {
-	if (!btn)
-		return;
-	if (btn.tagName === 'INPUT')
-		btn.value = text;
-	else
-		btn.textContent = text;
-}
-
-function updateNodeDelayButton(section_id) {
-	const btn = findNodeDelayButton(section_id);
-	if (!btn)
-		return;
+function updateNodeDelayLabel(section_id) {
 	const result = nodeDelayState.results[section_id];
-	setButtonText(btn, formatNodeDelay(section_id));
-	btn.title = result?.error || '';
-	btn.style.color = result == null ? '' :
-		(result.delay >= 0 ? 'var(--success-color, #2e8b57)' : 'var(--error-color, #d9534f)');
+	document.querySelectorAll('[data-node-delay="' + section_id + '"]').forEach((el) => {
+		el.textContent = nodeDelayState.testing && result == null ? _('Testing...') : formatNodeDelay(section_id);
+		el.title = result?.error || '';
+		el.style.color = result == null ? '' :
+			(result.delay >= 0 ? 'var(--success-color, #2e8b57)' : 'var(--error-color, #d9534f)');
+	});
 }
+
 
 /* Probe the given node sections via a temporary sing-box instance on
  * the router; works whether or not the client service is running and
@@ -78,12 +64,7 @@ function testNodeDelays(section_ids, trigger_btn) {
 	}
 	section_ids.forEach((section_id) => {
 		delete nodeDelayState.results[section_id];
-		const btn = findNodeDelayButton(section_id);
-		if (btn) {
-			btn.disabled = true;
-			setButtonText(btn, _('Testing...'));
-			btn.style.color = '';
-		}
+		updateNodeDelayLabel(section_id);
 	});
 
 	return callNodeDelay(section_ids.join(',')).then((res) => {
@@ -91,6 +72,7 @@ function testNodeDelays(section_ids, trigger_btn) {
 			ui.addNotification(null, E('p', _('Node delay test failed: %s').format(res.error)));
 		} else {
 			Object.assign(nodeDelayState.results, res?.results || {});
+			try { sessionStorage.setItem('homeproxy-node-delay', JSON.stringify(nodeDelayState.results)); } catch (e) {}
 		}
 	}).catch((err) => {
 		ui.addNotification(null, E('p', _('Node delay test failed: %s').format(err)));
@@ -100,12 +82,7 @@ function testNodeDelays(section_ids, trigger_btn) {
 			trigger_btn.disabled = false;
 			setButtonText(trigger_btn, _('Test all nodes'));
 		}
-		section_ids.forEach((section_id) => {
-			const btn = findNodeDelayButton(section_id);
-			if (btn)
-				btn.disabled = false;
-			updateNodeDelayButton(section_id);
-		});
+		section_ids.forEach((section_id) => updateNodeDelayLabel(section_id));
 	});
 }
 
@@ -641,28 +618,21 @@ function renderNodeSettings(section, data, features, main_node, routing_mode) {
 	}
 
 
-	o = s.option(form.Button, '_delay', _('Delay'));
+	o = s.option(form.DummyValue, '_delay', _('Delay'));
 	o.editable = true;
 	o.modalonly = false;
-	o.inputtitle = function(section_id) {
+	o.cfgvalue = function(section_id) {
 		return formatNodeDelay(section_id);
 	};
-	/* Tab switches re-render the grid; paint the saved result right away
-	 * instead of flashing the default 'Test' label first. */
 	o.renderWidget = function(section_id, option_index, cfgvalue) {
-		const widget = form.Button.prototype.renderWidget.apply(this, arguments);
-		const btn = widget.querySelector?.('button') || widget;
 		const result = nodeDelayState.results[section_id];
+		const el = E('span', { 'data-node-delay': section_id }, formatNodeDelay(section_id));
 		if (result != null) {
-			setButtonText(btn, formatNodeDelay(section_id));
-			btn.title = result.error || '';
-			btn.style.color = result.delay >= 0 ?
+			el.title = result.error || '';
+			el.style.color = result.delay >= 0 ?
 				'var(--success-color, #2e8b57)' : 'var(--error-color, #d9534f)';
 		}
-		return widget;
-	};
-	o.onclick = function(ev, section_id) {
-		return testNodeDelays([section_id], null);
+		return el;
 	};
 
 	o = s.option(form.Value, 'label', _('Label'));
