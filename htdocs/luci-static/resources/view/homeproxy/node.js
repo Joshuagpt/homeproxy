@@ -899,7 +899,7 @@ function renderNodeSettings(section, data, features, main_node, routing_mode) {
 	o.value('', _('None'));
 	uci.sections(data[0], 'node', (res) => {
 		if (res.type !== 'shadowtls' && res.type !== 'direct')
-			o.value(res['.name'], String.format('[%s] %s', res.type, res.label || res['.name']));
+			o.value(res['.name'], String.format('%s %s', hp.nodePrefix(res), res.label || res['.name']));
 	});
 	o.depends('type', 'shadowtls');
 	o.modalonly = true;
