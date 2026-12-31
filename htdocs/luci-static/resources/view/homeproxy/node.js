@@ -669,6 +669,10 @@ function renderNodeSettings(section, data, features, main_node, routing_mode) {
 	o.value('vless', _('VLESS'));
 	o.value('vmess', _('VMess'));
 	o.rmempty = false;
+	o.textvalue = function(section_id) {
+		const res = uci.get('homeproxy', section_id);
+		return res ? hp.nodePrefix(res).slice(1, -1) : '';
+	};
 
 	o = s.option(form.Value, 'address', _('Address'));
 	o.datatype = 'host';
