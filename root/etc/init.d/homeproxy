@@ -41,6 +41,16 @@ start_service() {
 		config_get outbound_node "routing" "default_outbound" "nil"
 	fi
 
+	# Client enable switch; the main node selection is kept while
+	# disabled. Legacy configs without the option were enabled iff a
+	# main node (not "nil") was selected.
+	local client_enabled
+	config_get client_enabled "config" "enabled" ""
+	if [ -z "$client_enabled" ]; then
+		[ "$outbound_node" != "nil" ] && client_enabled="1" || client_enabled="0"
+	fi
+	[ "$client_enabled" = "1" ] || outbound_node="nil"
+
 	local server_enabled
 	config_get_bool server_enabled "server" "enabled" "0"
 

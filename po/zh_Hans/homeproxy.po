@@ -3140,3 +3140,6 @@ msgstr "通过临时 sing-box 实例手动测试节点延迟。测试前请先�
 
 msgid "Node delay test failed: %s"
 msgstr "节点延迟测试失败：%s"
+
+msgid "Enable the client service. The selected main node is kept while disabled."
+msgstr "启用客户端服务。禁用时保留已选择的主节点。"

@@ -74,6 +74,16 @@ if (!migration_crontab) {
 	uci.set(uciconfig, ucimigration, 'crontab', '1');
 }
 
+/* client enable switch was introduced; previously the service was
+ * disabled by setting main_node to "nil", losing the node selection */
+if (isEmpty(uci.get(uciconfig, ucimain, 'enabled'))) {
+	const legacy_main_node = uci.get(uciconfig, ucimain, 'main_node');
+	uci.set(uciconfig, ucimain, 'enabled',
+		(!isEmpty(legacy_main_node)) ? '1' : '0');
+	if (isEmpty(legacy_main_node))
+		uci.set(uciconfig, ucimain, 'main_node', 'urltest');
+}
+
 /* log_level was introduced */
 if (isEmpty(uci.get(uciconfig, ucimain, 'log_level')))
 	uci.set(uciconfig, ucimain, 'log_level', 'warn');
