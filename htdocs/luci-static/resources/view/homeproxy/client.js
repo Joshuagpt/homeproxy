@@ -214,7 +214,18 @@ return view.extend({
 				const running = getServiceStatus();
 				return Promise.resolve(running).then((isRunning) => {
 					if (!isRunning || !['urltest', 'fallback'].includes(strategy)) {
+						/* Service stopped: stale delays/current marker would
+						   imply nodes are currently usable. Clear them;
+						   retest happens automatically after restart. */
 						outboundDelayState.current = null;
+						outboundDelayState.lastTest = 0;
+						for (let k in delayResults)
+							delete delayResults[k];
+						saveOutboundDelayResults();
+						try {
+							sessionStorage.removeItem('homeproxy-delay-current');
+							sessionStorage.removeItem('homeproxy-delay-last');
+						} catch (e) {}
 						updateDelayLabels(delayResults);
 						return;
 					}
