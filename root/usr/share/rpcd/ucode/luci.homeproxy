@@ -271,7 +271,7 @@ const methods = {
 	},
 
 	node_delay: {
-		args: { nodes: 'nodes' },
+		args: { nodes: 'nodes', mode: 'mode' },
 		call: function(req) {
 			let nodes = split(req.args?.nodes || '', ',');
 			if (!length(nodes) || length(nodes) > 128)
@@ -298,14 +298,49 @@ const methods = {
 			let error = null;
 
 			try {
-				/* Parallel per-node temporary instances (batches of 4):
+				if (req.args?.mode === 'light') {
+					/* Light connectivity test (node page): one temporary
+					   instance for all nodes, Clash delay in parallel
+					   batches of 8, 3s timeout. Low memory for 256M routers;
+					   values are new-connection delay, higher than reuse. */
+					const errlog = RUN_DIR + '/node-test.err';
+					const gen = system('HP_NODE_TEST_PORT=' + port +
+						' HP_NODE_TEST_OUTPUT=' + shellquote(cfg) +
+						' ucode -S ' + HP_DIR + '/scripts/generate_client.uc node-test ' +
+						join(' ', nodes) + ' 2>' + shellquote(errlog));
+					if (gen !== 0)
+						die('failed to generate test config: ' + trim(readfile(errlog) || ''));
+					system('/usr/bin/sing-box run -c ' + shellquote(cfg) +
+						' >/dev/null 2>&1 & echo $! > ' + shellquote(pidfile));
+					let api_up = false;
+					for (let i = 0; i < 30 && !api_up; i++)
+						api_up = (system('/usr/bin/wget -qT1 -O /dev/null http://127.0.0.1:' + port + '/version 2>/dev/null') === 0);
+					if (!api_up)
+						die('temporary sing-box instance did not start');
+					system('rm -rf ' + resdir + '; mkdir -p ' + resdir);
+					let probe = 'i=0;';
+					for (let node in nodes) {
+						const url = 'http://127.0.0.1:' + port + '/proxies/cfg-' + node +
+							'-out/delay?timeout=3000&url=http%3A%2F%2Fwww.gstatic.com%2Fgenerate_204';
+						probe += ' /usr/bin/wget -qT5 -O ' + resdir + '/' + node + ' ' +
+							shellquote(url) + ' 2>/dev/null & i=$((i+1));' +
+							' [ $((i % 8)) -eq 0 ] && wait;';
+					}
+					system(probe + ' wait');
+					for (let node in nodes) {
+						const output = readfile(resdir + '/' + node) || '';
+						const m = match(output, /"delay"\s*:\s*(\d+)/);
+						results[node] = m ? { delay: int(m[1]) } : { delay: -1, error: 'timeout' };
+					}
+				} else {
+				/* Parallel per-node temporary instances (batches of 3):
 				   dead nodes time out alongside live ones instead of
 				   accumulating, like mihomo/nikki health checks. */
 				system('rm -rf ' + resdir + '; mkdir -p ' + resdir);
 				let idx = 0;
-				for (let offset = 0; offset < length(nodes); offset += 4) {
+				for (let offset = 0; offset < length(nodes); offset += 3) {
 					let jobs = '';
-					for (let node in slice(nodes, offset, offset + 4)) {
+					for (let node in slice(nodes, offset, offset + 3)) {
 						const clash_port = 19100 + idx;
 						const mixed_port = 19200 + idx;
 						idx++;
@@ -325,6 +360,7 @@ const methods = {
 				for (let node in nodes) {
 					const delay = int(trim(readfile(resdir + '/' + node) || '-1'));
 					results[node] = delay >= 0 ? { delay } : { delay: -1, error: 'timeout' };
+				}
 				}
 			} catch (e) {
 				error = '' + e;
