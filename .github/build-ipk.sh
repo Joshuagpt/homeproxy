@@ -78,7 +78,7 @@ add_group_and_user
 chmod 0755 "\${IPKG_INSTROOT}/etc/init.d/homeproxy" 2>/dev/null
 # Remove stale .apk-new leftovers for non-config files; only the UCI
 # config is a conffile and may legitimately produce .apk-new.
-find "\${IPKG_INSTROOT}/etc/homeproxy" "\${IPKG_INSTROOT}/usr/share/rpcd" -name '*.apk-new' -delete 2>/dev/null
+find "\${IPKG_INSTROOT}/etc/homeproxy" "\${IPKG_INSTROOT}/usr/share/rpcd" -name '*.apk-new' -exec rm -f {} + 2>/dev/null
 default_postinst
 [ -n "\${IPKG_INSTROOT}" ] || {
 	rm -f /tmp/luci-indexcache.*
@@ -100,7 +100,7 @@ add_group_and_user
 chmod 0755 "\${IPKG_INSTROOT}/etc/init.d/homeproxy" 2>/dev/null
 # Remove stale .apk-new leftovers for non-config files; only the UCI
 # config is a conffile and may legitimately produce .apk-new.
-find "\${IPKG_INSTROOT}/etc/homeproxy" "\${IPKG_INSTROOT}/usr/share/rpcd" -name '*.apk-new' -delete 2>/dev/null
+find "\${IPKG_INSTROOT}/etc/homeproxy" "\${IPKG_INSTROOT}/usr/share/rpcd" -name '*.apk-new' -exec rm -f {} + 2>/dev/null
 default_postinst
 [ -n "\${IPKG_INSTROOT}" ] || {
 	rm -f /tmp/luci-indexcache.*
