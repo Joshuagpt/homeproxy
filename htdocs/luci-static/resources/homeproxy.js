@@ -22,8 +22,6 @@ return baseclass.extend({
 			parts.push('reality');
 		else if (res.transport && res.transport !== 'tcp')
 			parts.push(res.transport);
-		if (res.transport === 'xhttp' && res.tls_alpn && res.tls_alpn.includes('h3'))
-			parts.push('h3');
 		return '[' + parts.join('/') + ']';
 	},
 
