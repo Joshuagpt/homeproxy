@@ -976,7 +976,7 @@ if (length(ARGV) && (ARGV[0] === 'node-test' || ARGV[0] === '--node-test')) {
 
 	const test_config = {
 		log: { disabled: true },
-		inbounds: [{ type: 'mixed', tag: 'test-in', listen: '127.0.0.1', listen_port: 19092 }],
+		inbounds: [{ type: 'mixed', tag: 'test-in', listen: '127.0.0.1', listen_port: int(getenv('HP_NODE_TEST_MIXED') || '19092') }],
 		dns: {
 			servers: [
 				{ tag: 'default-dns', type: 'udp', server: wan_dns },

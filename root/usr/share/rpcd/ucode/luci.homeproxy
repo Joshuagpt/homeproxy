@@ -298,47 +298,32 @@ const methods = {
 			let error = null;
 
 			try {
-				const errlog = RUN_DIR + '/node-test.err';
-				const gen = system('HP_NODE_TEST_PORT=' + port +
-					' HP_NODE_TEST_OUTPUT=' + shellquote(cfg) +
-					' ucode -S ' + HP_DIR + '/scripts/generate_client.uc node-test ' +
-					join(' ', nodes) + ' 2>' + shellquote(errlog));
-				if (gen !== 0)
-					die('failed to generate test config: ' + trim(readfile(errlog) || ''));
-				if (system('/usr/bin/sing-box check -c ' + shellquote(cfg) + ' 2>' + shellquote(errlog)) !== 0)
-					die('invalid test config: ' + trim(readfile(errlog) || ''));
-
-				system('/usr/bin/sing-box run -c ' + shellquote(cfg) +
-					' >/dev/null 2>&1 & echo $! > ' + shellquote(pidfile));
-
-				let api_up = false;
-				for (let i = 0; i < 30 && !api_up; i++)
-					api_up = (system('/usr/bin/wget -qT1 -O /dev/null http://127.0.0.1:' + port + '/version 2>/dev/null') === 0);
-				if (!api_up)
-					die('temporary sing-box instance did not start');
-
-				/* Sequential per node: switch selector, reuse-delay probe.
-				   Direct/wireguard nodes have no selector member and fall
-				   back to the Clash delay endpoint. */
-				for (let node in nodes) {
-					let delay = -1;
-					const selected = select_test_node(port, node);
-					if (selected)
-						delay = reuse_delay_probe();
-					if (!selected && delay < 0) {
-						const url = 'http://127.0.0.1:' + port + '/proxies/cfg-' + node +
-							'-out/delay?timeout=5000&url=http%3A%2F%2Fwww.gstatic.com%2Fgenerate_204';
-						const fd = popen('/usr/bin/wget -qT8 -O- ' + shellquote(url) + ' 2>/dev/null');
-						let output = '';
-						if (fd) {
-							for (let line = fd.read('line'); length(line); line = fd.read('line'))
-								output += line;
-							fd.close();
-						}
-						const m = match(output, /"delay"\s*:\s*(\d+)/);
-						if (m)
-							delay = int(m[1]);
+				/* Parallel per-node temporary instances (batches of 4):
+				   dead nodes time out alongside live ones instead of
+				   accumulating, like mihomo/nikki health checks. */
+				system('rm -rf ' + resdir + '; mkdir -p ' + resdir);
+				let idx = 0;
+				for (let offset = 0; offset < length(nodes); offset += 4) {
+					let jobs = '';
+					for (let node in slice(nodes, offset, offset + 4)) {
+						const clash_port = 19100 + idx;
+						const mixed_port = 19200 + idx;
+						idx++;
+						jobs += '( HP_NODE_TEST_PORT=' + clash_port +
+							' HP_NODE_TEST_MIXED=' + mixed_port +
+							' HP_NODE_TEST_OUTPUT=' + resdir + '/' + node + '.json' +
+							' ucode -S ' + HP_DIR + '/scripts/generate_client.uc node-test ' + node +
+							' 2>/dev/null && /usr/bin/sing-box run -c ' + resdir + '/' + node + '.json' +
+							' >/dev/null 2>&1 & pid=$!; ' +
+							'for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30; do' +
+							' /usr/bin/wget -qT1 -O /dev/null http://127.0.0.1:' + clash_port + '/version 2>/dev/null && break; done; ' +
+							'ucode -S ' + HP_DIR + '/scripts/delay_probe.uc ' + mixed_port +
+							' > ' + resdir + '/' + node + ' 2>/dev/null; kill $pid 2>/dev/null ) & ';
 					}
+					system(jobs + 'wait');
+				}
+				for (let node in nodes) {
+					const delay = int(trim(readfile(resdir + '/' + node) || '-1'));
 					results[node] = delay >= 0 ? { delay } : { delay: -1, error: 'timeout' };
 				}
 			} catch (e) {
