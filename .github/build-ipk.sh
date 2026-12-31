@@ -49,6 +49,8 @@ cp -fpR "$PKG_DIR/root"/* "$TEMP_PKG_DIR/"
 # init.d script must be executable; git mode is 644 and cp -p preserves it,
 # which made every apk upgrade lose +x and fail post-upgrade.
 chmod 0755 "$TEMP_PKG_DIR/etc/init.d/homeproxy"
+# Shell scripts must be executable regardless of git/push file modes.
+chmod 0755 "$TEMP_PKG_DIR"/etc/homeproxy/scripts/*.sh
 
 cat > "$TEMP_PKG_DIR/lib/upgrade/keep.d/$PKG_NAME" <<-EOF
 /etc/homeproxy/certs/
