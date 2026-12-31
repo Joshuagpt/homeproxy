@@ -44,6 +44,11 @@ const callMainOutbound = rpc.declare({
 	expect: { '': {} }
 });
 
+const callNodeDelay = rpc.declare({
+	object: 'luci.homeproxy',
+	method: 'node_delay',
+	params: ['nodes']
+});
 const callOutboundDelay = rpc.declare({
 	object: 'luci.homeproxy',
 	method: 'outbound_delay',
@@ -219,7 +224,7 @@ return view.extend({
 						updateDelayLabels(delayResults);
 					}).catch(() => {});
 					const now = Date.now();
-					const interval = Math.max(10, parseInt(uci.get('homeproxy', 'config', 'main_urltest_interval') || '180', 10)) * 1000;
+					const interval = Math.max(10, parseInt(uci.get('homeproxy', 'config', 'main_urltest_interval') || '300', 10)) * 1000;
 					if (outboundDelayState.inFlight || now - outboundDelayState.lastTest < interval)
 						return;
 					const tags = Array.from(widget.querySelectorAll('.item input[type="hidden"]')).map((input) => input.value);
@@ -228,17 +233,11 @@ return view.extend({
 					outboundDelayState.inFlight = true;
 					outboundDelayState.lastTest = now;
 						try { sessionStorage.setItem('homeproxy-delay-last', String(now)); } catch (e) {}
-					const testBatch = (offset) => {
-						const batch = tags.slice(offset, offset + 3);
-						return Promise.all(batch.map((tag) => callOutboundDelay('cfg-' + tag + '-out').then((res) => [tag, Number.isInteger(res.delay) ? res.delay : -1]).catch(() => [tag, -1])))
-						.then((values) => {
-							values.forEach(([tag, delay]) => delayResults[tag] = delay);
-							saveOutboundDelayResults();
-							updateDelayLabels(delayResults);
-							return offset + 3 < tags.length ? testBatch(offset + 3) : null;
-						});
-					};
-					return testBatch(0).finally(() => outboundDelayState.inFlight = false);
+					return callNodeDelay(tags.join(',')).then((res) => {
+						tags.forEach((tag) => delayResults[tag] = Number.isInteger(res?.results?.[tag]?.delay) ? res.results[tag].delay : -1);
+						saveOutboundDelayResults();
+						updateDelayLabels(delayResults);
+					}).catch(() => {}).finally(() => outboundDelayState.inFlight = false);
 				});
 			});
 			widget.addEventListener('cbi-dynlist-change', () => updateDelayLabels(delayResults));
@@ -249,7 +248,7 @@ return view.extend({
 		o = s.taboption('routing', form.Value, 'main_urltest_interval', _('Test interval'),
 			_('The test interval in seconds. For Fallback, it controls how long a failed node is skipped.'));
 		o.datatype = 'uinteger';
-		o.placeholder = '180';
+		o.placeholder = '300';
 		o.depends('main_node', 'urltest');
 		o.depends('main_node', 'fallback');
 
@@ -279,7 +278,7 @@ return view.extend({
 		o = s.taboption('routing', form.Value, 'main_udp_urltest_interval', _('Test interval'),
 			_('The test interval in seconds.'));
 		o.datatype = 'uinteger';
-		o.placeholder = '180';
+		o.placeholder = '300';
 		o.depends('main_udp_node', 'urltest');
 
 		o = s.taboption('routing', form.Value, 'main_udp_urltest_tolerance', _('Test tolerance'),
@@ -650,7 +649,7 @@ return view.extend({
 		so = ss.option(form.Value, 'urltest_interval', _('Test interval'),
 			_('The test interval in seconds.'));
 		so.datatype = 'uinteger';
-		so.placeholder = '180';
+		so.placeholder = '300';
 		so.validate = function(section_id, value) {
 			if (section_id && value) {
 				let idle_timeout = this.section.formvalue(section_id, 'idle_timeout') || '1800';
