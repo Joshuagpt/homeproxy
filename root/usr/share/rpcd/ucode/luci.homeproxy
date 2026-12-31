@@ -31,8 +31,8 @@ function reuse_delay_probe() {
 	let sock = sock_create(AF_INET, SOCK_STREAM);
 	if (!sock)
 		return -1;
-	sock.setopt(SOL_SOCKET, SO_RCVTIMEO, 5);
-	sock.setopt(SOL_SOCKET, SO_SNDTIMEO, 5);
+	sock.setopt(SOL_SOCKET, SO_RCVTIMEO, 3);
+	sock.setopt(SOL_SOCKET, SO_SNDTIMEO, 3);
 	if (!sock.connect('127.0.0.1', 19092)) {
 		sock.close();
 		return -1;
@@ -322,9 +322,10 @@ const methods = {
 				   back to the Clash delay endpoint. */
 				for (let node in nodes) {
 					let delay = -1;
-					if (select_test_node(port, node))
+					const selected = select_test_node(port, node);
+					if (selected)
 						delay = reuse_delay_probe();
-					if (delay < 0) {
+					if (!selected && delay < 0) {
 						const url = 'http://127.0.0.1:' + port + '/proxies/cfg-' + node +
 							'-out/delay?timeout=5000&url=http%3A%2F%2Fwww.gstatic.com%2Fgenerate_204';
 						const fd = popen('/usr/bin/wget -qT8 -O- ' + shellquote(url) + ' 2>/dev/null');
