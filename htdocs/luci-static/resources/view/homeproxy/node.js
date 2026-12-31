@@ -32,13 +32,32 @@ function formatNodeDelay(section_id) {
 	return result.delay >= 0 ? result.delay + ' ms' : _('Timeout');
 }
 
+function findNodeDelayButton(section_id) {
+	let el = document.getElementById('cbid.homeproxy.' + section_id + '._delay');
+	if (!el) {
+		/* GridSection nested in a SectionValue prefixes the option id. */
+		for (let cand of document.querySelectorAll('[id$="._delay"]')) {
+			if (cand.id.includes(section_id)) { el = cand; break; }
+		}
+	}
+	return el?.querySelector('button') || el;
+}
+
+function setButtonText(btn, text) {
+	if (!btn)
+		return;
+	if (btn.tagName === 'INPUT')
+		btn.value = text;
+	else
+		btn.textContent = text;
+}
+
 function updateNodeDelayButton(section_id) {
-	const el = document.getElementById('cbid.homeproxy.' + section_id + '._delay');
-	const btn = el?.querySelector('button') || el;
+	const btn = findNodeDelayButton(section_id);
 	if (!btn)
 		return;
 	const result = nodeDelayState.results[section_id];
-	btn.textContent = formatNodeDelay(section_id);
+	setButtonText(btn, formatNodeDelay(section_id));
 	btn.title = result?.error || '';
 	btn.style.color = result == null ? '' :
 		(result.delay >= 0 ? 'var(--success-color, #2e8b57)' : 'var(--error-color, #d9534f)');
@@ -55,15 +74,14 @@ function testNodeDelays(section_ids, trigger_btn) {
 	nodeDelayState.testing = true;
 	if (trigger_btn) {
 		trigger_btn.disabled = true;
-		trigger_btn.textContent = _('Testing...');
+		setButtonText(trigger_btn, _('Testing...'));
 	}
 	section_ids.forEach((section_id) => {
 		delete nodeDelayState.results[section_id];
-		const el = document.getElementById('cbid.homeproxy.' + section_id + '._delay');
-		const btn = el?.querySelector('button') || el;
+		const btn = findNodeDelayButton(section_id);
 		if (btn) {
 			btn.disabled = true;
-			btn.textContent = _('Testing...');
+			setButtonText(btn, _('Testing...'));
 			btn.style.color = '';
 		}
 	});
@@ -80,11 +98,10 @@ function testNodeDelays(section_ids, trigger_btn) {
 		nodeDelayState.testing = false;
 		if (trigger_btn) {
 			trigger_btn.disabled = false;
-			trigger_btn.textContent = _('Test all nodes');
+			setButtonText(trigger_btn, _('Test all nodes'));
 		}
 		section_ids.forEach((section_id) => {
-			const el = document.getElementById('cbid.homeproxy.' + section_id + '._delay');
-			const btn = el?.querySelector('button') || el;
+			const btn = findNodeDelayButton(section_id);
 			if (btn)
 				btn.disabled = false;
 			updateNodeDelayButton(section_id);
