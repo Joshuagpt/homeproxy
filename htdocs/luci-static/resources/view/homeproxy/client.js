@@ -393,7 +393,7 @@ return view.extend({
 			return savedSelectNodeId() || (Object.keys(proxy_nodes)[0] || null);
 		};
 
-		o = s.taboption('routing', form.ListValue, 'main_select_node', _('Selected node'));
+		o = s.taboption('routing', form.ListValue, 'main_select_node', _('Node selection'));
 		for (let i in proxy_nodes)
 			o.value(i, proxy_nodes[i]);
 		o.depends('main_node', 'select');
@@ -412,7 +412,7 @@ return view.extend({
 
 		const selectNodeOption = o;
 
-		o = s.taboption('routing', hp.CBIStaticList, 'main_urltest_nodes', _('Node list'),
+		o = s.taboption('routing', hp.CBIStaticList, 'main_urltest_nodes', _('Node selection'),
 			_('Pick one node group, or individual nodes (mutually exclusive). Reorder in the running list below; Fallback prefers the topmost node. Takes effect after Save & Apply.'));
 		node_groups.forEach((group) => {
 			o.value('group:' + group.id, _('Node group · %s').format(group.label));
@@ -425,6 +425,14 @@ return view.extend({
 		o.renderWidget = function(section_id, option_index, cfgvalue) {
 			const widget = hp.CBIStaticList.prototype.renderWidget.apply(this, arguments);
 			runningSelection.listWidget = widget;
+			/* Selection only: add/remove here, reorder solely in
+			 * the running list below. Block dynlist dragging. */
+			['dragstart', 'dragenter', 'dragover', 'drop'].forEach((type) => {
+				widget.addEventListener(type, (ev) => {
+					ev.preventDefault();
+					ev.stopPropagation();
+				}, true);
+			});
 			const entries = () => Array.from(
 				widget.querySelectorAll('.item input[type="hidden"]')).map((input) => input.value);
 			runningSelection.entries = entries();
@@ -448,6 +456,8 @@ return view.extend({
 				 * here; the running list below shows actual nodes.
 				 * A group item just shows its node count. */
 				widget.querySelectorAll('.item').forEach((item) => {
+					item.draggable = false;
+					item.removeAttribute('draggable');
 					const input = item.querySelector('input[type="hidden"]');
 					const label = item.querySelector('span');
 					if (!input || !label)

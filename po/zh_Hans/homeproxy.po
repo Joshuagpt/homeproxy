@@ -3195,6 +3195,9 @@ msgstr "节点选择 (Select)"
 msgid "Selected node"
 msgstr "所选节点"
 
+msgid "Node selection"
+msgstr "节点选择"
+
 msgid "Running list"
 msgstr "运行列表"
 
