@@ -119,11 +119,31 @@ function groupNodeIds(data, section_id) {
 /* Show the last delay result next to each node in a group's edit
  * list, using the same colours and live updates as the node page. */
 function decorateGroupNodeList(widget, data, nodeSections) {
-	widget.querySelectorAll('.item').forEach((item) => {
+	/* Two-column grid: the node item (name, delay, remove mark)
+	 * takes the first column and its Edit button sits outside the
+	 * item box in the second column, right of the remove mark.
+	 * The button is a sibling of the item, not absolutely
+	 * positioned, so it can never be clipped by the widget
+	 * container; items stay direct children of the dynlist, which
+	 * LuCI drag-and-drop relies on. */
+	widget.style.display = 'grid';
+	widget.style.gridTemplateColumns = 'minmax(0, 1fr) auto';
+	widget.style.columnGap = '0.5em';
+	widget.style.alignItems = 'center';
+	widget.style.width = '100%';
+	widget.style.boxSizing = 'border-box';
+	const addItem = widget.querySelector('.add-item');
+	if (addItem)
+		addItem.style.gridColumn = '1 / -1';
+
+	const items = Array.from(widget.querySelectorAll('.item'));
+	const seen = new Set();
+	items.forEach((item) => {
 		const input = item.querySelector('input[type="hidden"]');
 		const label = item.querySelector('span');
 		if (!input || !label)
 			return;
+		seen.add(input.value);
 		/* Refresh the title from UCI so a node renamed in the nested
 		 * edit modal shows its new name back in the group list. */
 		const node = uci.get(data[0], input.value);
@@ -132,11 +152,10 @@ function decorateGroupNodeList(widget, data, nodeSections) {
 				node.label || ((node.address || '') + ':' + (node.port || '')));
 		item.style.display = 'flex';
 		item.style.alignItems = 'center';
-		/* Reserve room on the right for the edit button, which sits
-		 * outside the item box, to the right of the remove mark. */
-		item.style.position = 'relative';
-		item.style.width = 'calc(100% - 5em)';
-		item.style.maxWidth = 'calc(100% - 5em)';
+		item.style.gridColumn = '1';
+		item.style.width = 'auto';
+		item.style.maxWidth = '100%';
+		item.style.minWidth = '0';
 		item.style.boxSizing = 'border-box';
 		label.style.flex = '1 1 auto';
 		label.style.minWidth = '0';
@@ -149,10 +168,12 @@ function decorateGroupNodeList(widget, data, nodeSections) {
 				'class': 'homeproxy-node-delay',
 				'data-node-delay': input.value
 			}, formatNodeDelay(input.value));
-			badge.style.flex = '0 0 5.5em';
+			badge.style.flex = '0 0 auto';
 			badge.style.textAlign = 'right';
+			badge.style.marginLeft = '0.5em';
 			badge.style.marginRight = '1.8em';
 			badge.style.fontVariantNumeric = 'tabular-nums';
+			badge.style.whiteSpace = 'nowrap';
 			const result = nodeDelayState.results[input.value];
 			if (result != null) {
 				badge.title = result.error || '';
@@ -161,29 +182,36 @@ function decorateGroupNodeList(widget, data, nodeSections) {
 			}
 			item.insertBefore(badge, input);
 		}
-		if (!item.querySelector('.homeproxy-node-edit')) {
-			const editBtn = E('button', {
+		let editBtn = widget.querySelector(
+			'.homeproxy-node-edit[data-node-edit="' + input.value + '"]');
+		if (!editBtn) {
+			editBtn = E('button', {
 				'class': 'cbi-button cbi-button-edit homeproxy-node-edit',
 				'type': 'button',
+				'data-node-edit': input.value,
 				'click': (ev) => {
 					ev.preventDefault();
+					ev.stopPropagation();
 					const section = (nodeSections || []).find((sec) =>
 						sec.cfgsections().includes(input.value)) || (nodeSections || [])[0];
 					if (section)
 						section.renderMoreOptionsModal(input.value, ev);
 				}
 			}, [ _('Edit') ]);
-			/* Outside the item box: the box keeps only the node
-			 * name, delay and remove mark. Absolute positioning
-			 * keeps the button fixed at the right on narrow
-			 * screens while the name ellipsizes. */
-			editBtn.style.position = 'absolute';
-			editBtn.style.right = '-5em';
-			editBtn.style.top = '50%';
-			editBtn.style.transform = 'translateY(-50%)';
-			editBtn.style.width = '4.5em';
-			item.insertBefore(editBtn, input);
+			editBtn.style.gridColumn = '2';
+			editBtn.style.flex = '0 0 auto';
+			editBtn.style.whiteSpace = 'nowrap';
 		}
+		/* Keep the button right after its item; drag-and-drop and
+		 * removal reorder items, and this runs on every
+		 * cbi-dynlist-change to re-sync the buttons. */
+		if (item.nextSibling !== editBtn)
+			widget.insertBefore(editBtn, item.nextSibling);
+	});
+	/* Drop buttons whose node was removed from the list. */
+	widget.querySelectorAll('.homeproxy-node-edit').forEach((btn) => {
+		if (!seen.has(btn.getAttribute('data-node-edit')))
+			btn.remove();
 	});
 }
 
