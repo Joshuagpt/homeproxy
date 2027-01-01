@@ -3185,3 +3185,24 @@ msgstr "已存在名为「%s」的分组。"
 
 msgid "Failed to add group: %s"
 msgstr "添加分组失败：%s"
+
+msgid "Main node · Strategy"
+msgstr "主节点·运行策略"
+
+msgid "Node selection (Select)"
+msgstr "节点选择 (Select)"
+
+msgid "Selected node"
+msgstr "所选节点"
+
+msgid "Running list"
+msgstr "运行列表"
+
+msgid "No node selected"
+msgstr "未选择节点"
+
+msgid "Node group · %s"
+msgstr "节点分组·%s"
+
+msgid "Pick one node group, or individual nodes (mutually exclusive). Drag to reorder; Fallback prefers the topmost node. Takes effect after Save & Apply."
+msgstr "选择一个节点分组，或单个节点（二者互斥）。可拖动排序；Fallback 最上面的节点最优先。保存并应用后生效。"

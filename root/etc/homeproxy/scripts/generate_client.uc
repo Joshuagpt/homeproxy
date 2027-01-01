@@ -461,13 +461,25 @@ const ntp_server = uci.get(uciconfig, uciinfra, 'ntp_server') || 'time.apple.com
 
 const ipv6_support = uci.get(uciconfig, ucimain, 'ipv6_support') || '0';
 
-let main_node, main_udp_node, dedicated_udp_node, default_outbound, default_outbound_dns,
+let main_node, main_select_node, main_udp_node, dedicated_udp_node, default_outbound, default_outbound_dns,
     domain_strategy, dns_server, china_dns_server, dns_default_strategy, dns_default_server,
     dns_disable_cache, dns_disable_cache_expire, dns_client_subnet,
     cache_file_store_dns, direct_domain_list, proxy_domain_list;
 
 if (routing_mode !== 'custom') {
-	main_node = uci.get(uciconfig, ucimain, 'main_node') || 'nil';
+	/* Main strategy: urltest/fallback/select. Legacy configs stored a
+	 * node section name in main_node; treat that as select + that node.
+	 * "nil"/empty keeps the legacy disabled meaning (enable switch). */
+	const raw_main_node = uci.get(uciconfig, ucimain, 'main_node') || 'nil';
+	main_select_node = uci.get(uciconfig, ucimain, 'main_select_node');
+	if (raw_main_node in ['urltest', 'fallback', 'select', 'nil']) {
+		main_node = raw_main_node;
+	} else if (uci.get(uciconfig, raw_main_node, 'type')) {
+		main_node = 'select';
+		main_select_node = raw_main_node;
+	} else {
+		main_node = 'nil';
+	}
 	main_udp_node = uci.get(uciconfig, ucimain, 'main_udp_node') || 'nil';
 	dedicated_udp_node = !isEmpty(main_udp_node) && !(main_udp_node in ['same', main_node]);
 
@@ -892,7 +904,7 @@ function isDirectOutboundTag(tag) {
 	if (node_name === 'main-out') {
 		if (isEmpty(main_node) || main_node === 'urltest' || main_node === 'fallback')
 			return false;
-		node_name = main_node;
+		node_name = main_select_node;
 	}
 
 	const routing_node = uci.get_all(uciconfig, node_name);
@@ -1293,6 +1305,32 @@ if (match(proxy_mode, /tun/))
 	});
 /* Inbound end */
 
+/* Expand main_urltest_nodes entries: "group:<section>" expands to the
+ * group's nodes in group order; plain entries are node sections.
+ * Deleted nodes/groups and duplicates are dropped. */
+function expand_main_nodes(entries) {
+	const result = [];
+	const add_node = (name) => {
+		if (!isEmpty(name) && uci.get(uciconfig, name, 'type') &&
+		    !~index(result, name))
+			push(result, name);
+	};
+	for (let entry in (entries || [])) {
+		if (type(entry) === 'string' && substr(entry, 0, 6) === 'group:') {
+			const group = uci.get_all(uciconfig, substr(entry, 6)) || {};
+			if (group['.type'] === 'node_group') {
+				const nodes = (type(group.nodes) === 'array') ? group.nodes :
+					(isEmpty(group.nodes) ? [] : [group.nodes]);
+				for (let name in nodes)
+					add_node(name);
+			}
+		} else {
+			add_node(entry);
+		}
+	}
+	return result;
+}
+
 /* Outbound start */
 config.endpoints = [];
 
@@ -1310,10 +1348,20 @@ if (!isEmpty(main_node)) {
 	let urltest_nodes = [];
 
 	if (main_node === 'urltest' || main_node === 'fallback') {
-		const main_urltest_nodes = uci.get(uciconfig, ucimain, 'main_urltest_nodes') || [];
+		const main_urltest_nodes = expand_main_nodes(
+			uci.get(uciconfig, ucimain, 'main_urltest_nodes') || []);
 		const main_urltest_interval = uci.get(uciconfig, ucimain, 'main_urltest_interval');
 
-		if (main_node === 'fallback') {
+		if (!length(main_urltest_nodes)) {
+			/* Selected group deleted/empty or all nodes gone: degrade
+			 * to direct instead of emitting an empty group outbound
+			 * that sing-box would reject at startup. */
+			push(config.outbounds, {
+				type: 'direct',
+				tag: 'main-out',
+				routing_mark: strToInt(self_mark)
+			});
+		} else if (main_node === 'fallback') {
 			push(config.outbounds, {
 				type: 'fallback',
 				tag: 'main-out',
@@ -1333,8 +1381,15 @@ if (!isEmpty(main_node)) {
 		}
 		urltest_nodes = main_urltest_nodes;
 	} else {
-		const main_node_cfg = uci.get_all(uciconfig, main_node) || {};
-		if (main_node_cfg.type === 'wireguard') {
+		/* select (including legacy main_node=<node>) */
+		const main_node_cfg = uci.get_all(uciconfig, main_select_node) || {};
+		if (isEmpty(main_node_cfg.type)) {
+			push(config.outbounds, {
+				type: 'direct',
+				tag: 'main-out',
+				routing_mark: strToInt(self_mark)
+			});
+		} else if (main_node_cfg.type === 'wireguard') {
 			push(config.endpoints, generate_endpoint(main_node_cfg));
 			config.endpoints[length(config.endpoints)-1].tag = 'main-out';
 		} else {
@@ -1513,7 +1568,7 @@ if (!isEmpty(main_node)) {
 		});
 	}
 
-	const main_override = direct_overrides[main_node] || null;
+	const main_override = (main_node === 'select') ? (direct_overrides[main_select_node] || null) : null;
 	if (main_override)
 		push(config.route.rules, {
 			action: 'route-options',

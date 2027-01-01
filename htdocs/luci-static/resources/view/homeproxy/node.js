@@ -717,7 +717,8 @@ function renderNodeSettings(section, data, features, main_node, routing_mode) {
 		o.modalonly = false;
 		o.inputstyle = 'apply';
 		o.inputtitle = function(section_id) {
-			if (main_node == section_id) {
+			const applied = (main_node == 'select') ? uci.get(data[0], 'config', 'main_select_node') : main_node;
+			if (applied == section_id) {
 				this.readonly = true;
 				return _('Applied');
 			} else {
@@ -726,7 +727,8 @@ function renderNodeSettings(section, data, features, main_node, routing_mode) {
 			}
 		}
 		o.onclick = function(ev, section_id) {
-			uci.set(data[0], 'config', 'main_node', section_id);
+			uci.set(data[0], 'config', 'main_node', 'select');
+			uci.set(data[0], 'config', 'main_select_node', section_id);
 			uci.set(data[0], 'config', 'enabled', '1');
 
 			return this.map.save(null, true).then(() => {
@@ -2018,7 +2020,7 @@ return view.extend({
 			for (let i in subnodes)
 				uci.remove(data[0], subnodes[i]);
 
-			if (subnodes.includes(uci.get(data[0], 'config', 'main_node')))
+			if (subnodes.includes(uci.get(data[0], 'config', 'main_node')) || (uci.get(data[0], 'config', 'main_node') == 'select' && subnodes.includes(uci.get(data[0], 'config', 'main_select_node'))))
 				uci.set(data[0], 'config', 'main_node', 'urltest');
 				uci.set(data[0], 'config', 'enabled', '0');
 

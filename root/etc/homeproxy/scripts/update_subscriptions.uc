@@ -744,19 +744,30 @@ function main() {
 	if (!isEmpty(main_node)) {
 		const first_server = uci.get_first(uciconfig, ucinode);
 		if (first_server) {
-			let main_urltest_nodes;
-			if (main_node === 'urltest') {
-				main_urltest_nodes = filter(uci.get(uciconfig, ucimain, 'main_urltest_nodes'), (v) => {
-					if (!uci.get(uciconfig, v)) {
+			/* urltest/fallback/select strategies; legacy main_node
+			 * holding a node section counts as select. Group entries
+			 * ("group:<section>") stay valid while the group exists. */
+			const main_select_node = (main_node === 'select') ?
+				uci.get(uciconfig, ucimain, 'main_select_node') : main_node;
+			let main_valid = true;
+			if (main_node in ['urltest', 'fallback']) {
+				const entries = filter(uci.get(uciconfig, ucimain, 'main_urltest_nodes') || [], (v) => {
+					const target = (substr(v, 0, 6) === 'group:') ? substr(v, 6) : v;
+					if (!uci.get(uciconfig, target)) {
 						log(sprintf('Node %s is gone, removing from urltest list.', v));
 						return false;
 					}
 					return true;
 				});
+				uci.set(uciconfig, ucimain, 'main_urltest_nodes', entries);
+				main_valid = length(entries) > 0;
+			} else if (!uci.get(uciconfig, main_select_node, 'type')) {
+				main_valid = false;
 			}
 
-			if ((main_node === 'urltest') ? !length(main_urltest_nodes) : !uci.get(uciconfig, main_node)) {
-				uci.set(uciconfig, ucimain, 'main_node', first_server);
+			if (!main_valid) {
+				uci.set(uciconfig, ucimain, 'main_node', 'select');
+				uci.set(uciconfig, ucimain, 'main_select_node', first_server);
 				uci.commit(uciconfig);
 				need_restart = true;
 
