@@ -10,6 +10,7 @@
 'require poll';
 'require rpc';
 'require uci';
+'require ui';
 'require validation';
 'require view';
 
@@ -2018,6 +2019,463 @@ return view.extend({
 		so.placeholder = '1d';
 		so.depends('type', 'remote');
 		/* Rule set settings end */
+
+		/* Rule split settings start */
+		s.tab('split', _('Rule split'));
+
+		const splitPresets = [
+			['google', 'Google'], ['openai', 'OpenAI'], ['youtube', 'YouTube'],
+			['telegram', 'Telegram'], ['github', 'GitHub'], ['microsoft', 'Microsoft'],
+			['apple', 'Apple'], ['netflix', 'Netflix'], ['google-gemini', 'Gemini']
+		];
+		const splitStrategyLabels = {
+			urltest: _('Automatic test (URLTest)'),
+			fallback: _('Failover (Fallback)'),
+			select: _('Manual selection (Select)'),
+			direct: _('Direct'),
+			reject: _('Reject')
+		};
+		const splitExitText = (res) => {
+			const strategy = res.strategy || 'urltest';
+			if (strategy === 'direct' || strategy === 'reject')
+				return splitStrategyLabels[strategy];
+			let exit = '';
+			let nodeId = null;
+			if (strategy === 'select') {
+				nodeId = res.select_node;
+				exit = proxy_nodes[nodeId] || '';
+			} else {
+				const entries = Array.isArray(res.nodes) ? res.nodes : (res.nodes ? [res.nodes] : []);
+				const groupEntry = entries.find((v) => typeof v === 'string' && v.startsWith('group:'));
+				if (groupEntry) {
+					const group = node_groups.find((g) => g.id === groupEntry.slice(6));
+					exit = group ? _('Node group · %s').format(group.label) : '';
+					nodeId = group?.nodes[0] || null;
+				} else {
+					nodeId = entries.find((v) => proxy_nodes[v]) || null;
+					exit = nodeId ? proxy_nodes[nodeId] : '';
+				}
+			}
+			rehydrateOutboundDelayState();
+			const delay = nodeId ? outboundDelayState.results[nodeId] : null;
+			const delayText = delay == null ? _('Not tested') :
+				(delay < 0 ? _('Timeout') : delay + ' ms');
+			return '%s · %s · %s'.format(splitStrategyLabels[strategy] || strategy,
+				exit || _('No node selected'), delayText);
+		};
+
+		o = s.taboption('split', form.DummyValue, '_split_custom_hint');
+		o.depends('routing_mode', 'custom');
+		o.renderWidget = function() {
+			return E('div', { 'class': 'cbi-value-description' },
+				_('Custom routing is active; rule split does not take effect.'));
+		};
+
+		o = s.taboption('split', form.SectionValue, '_split', form.GridSection, 'routing_split_rule');
+		ss = o.subsection;
+		ss.addremove = true;
+		ss.sortable = true;
+		ss.rowcolors = true;
+		ss.nodescriptions = true;
+		ss.modaltitle = L.bind(hp.loadModalTitle, this, _('Split rule'), _('Add a split rule'), data[0]);
+		ss.sectiontitle = L.bind(hp.loadDefaultLabel, this, data[0]);
+		/* Quick add: pick a preset category or create a custom rule;
+		 * the edit modal opens with the preset prefilled. */
+		ss.renderSectionAdd = function() {
+			const section = this;
+			const presetEl = E('select', { 'class': 'cbi-input-select' },
+				[ E('option', { 'value': '' }, _('Custom rule')) ].concat(
+					splitPresets.map(([value, label]) =>
+						E('option', { 'value': value }, label))));
+			const addBtn = E('button', {
+				'class': 'cbi-button cbi-button-add',
+				'type': 'button',
+				'click': (ev) => {
+					ev.preventDefault();
+					const preset = presetEl.value;
+					const label = preset ?
+						splitPresets.find(([v]) => v === preset)[1] : _('New rule');
+					let duplicate = false;
+					uci.sections(data[0], 'routing_split_rule', (res) => {
+						if ((res.label || res['.name']) === label)
+							duplicate = true;
+					});
+					if (duplicate) {
+						ui.addNotification(null, E('p',
+							_('A rule named "%s" already exists.').format(label)));
+						return;
+					}
+					let sid;
+					do {
+						sid = 'split_' + hp.calcStringMD5(label + Date.now() + Math.random()).slice(0, 16);
+					} while (uci.get(data[0], sid));
+					try {
+						const result = section.handleAdd(ev, sid);
+						uci.set(data[0], sid, 'label', label);
+						uci.set(data[0], sid, 'enabled', '1');
+						uci.set(data[0], sid, 'match_type', preset ? 'preset' : 'custom_domain');
+						if (preset)
+							uci.set(data[0], sid, 'preset', preset);
+						uci.set(data[0], sid, 'strategy', 'urltest');
+						Promise.resolve(result).catch((err) => {
+							ui.addNotification(null, E('p',
+								_('Failed to add rule: %s').format(err?.message || err)));
+						});
+					} catch (err) {
+						ui.addNotification(null, E('p',
+							_('Failed to add rule: %s').format(err?.message || err)));
+					}
+				}
+			}, [ _('Add') ]);
+			return E('div', { 'class': 'cbi-section-create' }, [
+				E('div', {}, presetEl), addBtn
+			]);
+		};
+
+		so = ss.option(form.Flag, 'enabled', _('Enable'));
+		so.default = so.enabled;
+		so.rmempty = false;
+		so.editable = true;
+
+		so = ss.option(form.Value, 'label', _('Label'));
+		so.load = L.bind(hp.loadDefaultLabel, this, data[0]);
+		so.validate = L.bind(hp.validateUniqueValue, this, data[0], 'routing_split_rule', 'label');
+
+		so = ss.option(form.DummyValue, '_split_status', _('Strategy · Exit'));
+		so.modalonly = false;
+		so.textvalue = function(section_id) {
+			const res = uci.get(data[0], section_id) || {};
+			if (res.enabled !== '1')
+				return _('NOT RUNNING');
+			return splitExitText(res);
+		};
+
+		so = ss.option(form.ListValue, 'match_type', _('Match type'));
+		so.value('preset', _('Preset category'));
+		so.value('custom_domain', _('Custom domains'));
+		so.value('remote_ruleset', _('Remote rule set'));
+		so.default = 'preset';
+		so.modalonly = true;
+		so.rmempty = false;
+
+		so = ss.option(form.ListValue, 'preset', _('Preset category'));
+		splitPresets.forEach(([value, label]) => so.value(value, label));
+		so.depends('match_type', 'preset');
+		so.modalonly = true;
+		so.rmempty = false;
+
+		so = ss.option(form.DynamicList, 'domain_suffix', _('Domain suffix'),
+			_('One domain suffix per entry, e.g. example.com.'));
+		so.depends('match_type', 'custom_domain');
+		so.modalonly = true;
+
+		so = ss.option(form.Value, 'ruleset_url', _('Rule set URL'),
+			_('Remote .srs rule set URL.'));
+		so.depends('match_type', 'remote_ruleset');
+		so.modalonly = true;
+		so.placeholder = 'https://example.com/ruleset.srs';
+
+		so = ss.option(form.ListValue, 'strategy', _('Exit strategy'));
+		so.value('urltest', splitStrategyLabels.urltest);
+		if (features.version?.includes('-extended-'))
+			so.value('fallback', splitStrategyLabels.fallback);
+		so.value('select', splitStrategyLabels.select);
+		so.value('direct', splitStrategyLabels.direct);
+		so.value('reject', splitStrategyLabels.reject);
+		so.default = 'urltest';
+		so.modalonly = true;
+		so.rmempty = false;
+		const splitStrategyOption = so;
+
+		so = ss.option(form.ListValue, 'select_node', _('Node selection'));
+		for (let i in proxy_nodes)
+			so.value(i, proxy_nodes[i]);
+		so.depends('strategy', 'select');
+		so.modalonly = true;
+		so.rmempty = false;
+		const splitSelectOption = so;
+
+		/* Per-rule node selection, same mutual exclusion and
+		 * selection-only (no drag) behaviour as the main strategy. */
+		const splitSelection = { widget: null, entries: [], enforcing: false };
+		so = ss.option(hp.CBIStaticList, 'nodes', _('Node selection'),
+			_('Pick one node group, or individual nodes (mutually exclusive).'));
+		node_groups.forEach((group) => {
+			so.value('group:' + group.id, _('Node group · %s').format(group.label));
+		});
+		for (let i in proxy_nodes)
+			so.value(i, proxy_nodes[i]);
+		so.depends('strategy', 'urltest');
+		so.depends('strategy', 'fallback');
+		so.modalonly = true;
+		so.rmempty = false;
+		so.renderWidget = function(section_id, option_index, cfgvalue) {
+			const widget = hp.CBIStaticList.prototype.renderWidget.apply(this, arguments);
+			splitSelection.widget = widget;
+			['dragstart', 'dragenter', 'dragover', 'drop'].forEach((type) => {
+				widget.addEventListener(type, (ev) => {
+					ev.preventDefault();
+					ev.stopPropagation();
+				}, true);
+			});
+			['touchstart', 'touchmove', 'touchend', 'touchcancel'].forEach((type) => {
+				widget.addEventListener(type, (ev) => {
+					if (ev.target.closest('.item'))
+						ev.stopPropagation();
+				}, true);
+			});
+			const entries = () => Array.from(
+				widget.querySelectorAll('.item input[type="hidden"]')).map((input) => input.value);
+			splitSelection.entries = entries();
+			let prevEntries = entries();
+			const decorate = () => {
+				const selected = entries();
+				widget.querySelectorAll('.add-item ul > li[data-value]').forEach((li) => {
+					if (selected.includes(li.getAttribute('data-value')))
+						li.setAttribute('unselectable', '');
+					else
+						li.removeAttribute('unselectable');
+				});
+				widget.querySelectorAll('.item').forEach((item) => {
+					item.draggable = false;
+					item.removeAttribute('draggable');
+					const input = item.querySelector('input[type="hidden"]');
+					const label = item.querySelector('span');
+					if (!input || !label || !input.value.startsWith('group:'))
+						return;
+					const group = node_groups.find((g) => g.id === input.value.slice(6));
+					let count = item.querySelector('.homeproxy-group-count');
+					if (!count) {
+						count = E('span', { 'class': 'homeproxy-group-count' });
+						count.style.flex = '0 0 auto';
+						count.style.marginRight = '1.8em';
+						item.insertBefore(count, input);
+					}
+					count.textContent = _('%d nodes').format(group?.nodes.length || 0);
+					item.style.display = 'flex';
+					item.style.alignItems = 'center';
+					label.style.flex = '1 1 auto';
+					label.style.minWidth = '0';
+					label.style.overflow = 'hidden';
+					label.style.textOverflow = 'ellipsis';
+					label.style.whiteSpace = 'nowrap';
+				});
+			};
+			widget.addEventListener('cbi-dynlist-change', () => {
+				if (!splitSelection.enforcing) {
+					const current = entries();
+					const added = current.filter((v) => !prevEntries.includes(v));
+					let keep = null;
+					if (added.some((v) => v.startsWith('group:')))
+						keep = added.find((v) => v.startsWith('group:'));
+					else if (added.length && current.some((v) => v.startsWith('group:')))
+						keep = added;
+					if (keep !== null) {
+						splitSelection.enforcing = true;
+						widget.querySelectorAll('.item').forEach((item) => {
+							const value = item.querySelector('input[type="hidden"]')?.value;
+							const keepItem = Array.isArray(keep) ?
+								!value?.startsWith('group:') : value === keep;
+							if (!keepItem)
+								item.remove();
+						});
+						widget.dispatchEvent(new Event('cbi-dynlist-change', { bubbles: true }));
+						splitSelection.enforcing = false;
+					}
+					prevEntries = entries();
+				}
+				splitSelection.entries = entries();
+				decorate();
+				splitSelection.repaint?.();
+			});
+			decorate();
+			return widget;
+		};
+
+		/* Running list inside the edit modal: actual nodes with
+		 * cached reuse delays, drag to reorder (syncs the
+		 * selection order or the group order, like the main list). */
+		so = ss.option(form.DummyValue, '_split_running_list', _('Running list'),
+			_('Actual nodes in use order. Drag to reorder; Fallback prefers the topmost node. Takes effect after Save & Apply.'));
+		so.depends('strategy', 'urltest');
+		so.depends('strategy', 'fallback');
+		so.depends('strategy', 'select');
+		so.modalonly = true;
+		so.renderWidget = function(section_id) {
+			const box = E('div', { 'class': 'homeproxy-running-list' });
+			box.style.width = '100%';
+			box.style.maxWidth = '36em';
+			box.style.boxSizing = 'border-box';
+			let draggingRow = null;
+			const currentEntries = () => {
+				if (splitSelection.widget?.isConnected)
+					return Array.from(splitSelection.widget.querySelectorAll(
+						'.item input[type="hidden"]')).map((input) => input.value);
+				const stored = uci.get(data[0], section_id, 'nodes');
+				return Array.isArray(stored) ? stored : (stored ? [stored] : []);
+			};
+			const runningIds = () => {
+				let strategy = null;
+				try { strategy = splitStrategyOption.formvalue(section_id); } catch (e) {}
+				strategy = strategy || uci.get(data[0], section_id, 'strategy') || 'urltest';
+				if (strategy === 'select') {
+					let id = null;
+					try { id = splitSelectOption.formvalue(section_id); } catch (e) {}
+					id = id || uci.get(data[0], section_id, 'select_node');
+					return proxy_nodes[id] ? [id] : [];
+				}
+				return expandEntries(currentEntries());
+			};
+			const syncOrder = () => {
+				const order = Array.from(box.querySelectorAll('.homeproxy-running-node'))
+					.map((row) => row.getAttribute('data-node'));
+				const entriesNow = currentEntries();
+				const groupEntry = entriesNow.find((v) =>
+					typeof v === 'string' && v.startsWith('group:'));
+				if (groupEntry) {
+					const group = node_groups.find((g) => g.id === groupEntry.slice(6));
+					if (group) {
+						group.nodes = order;
+						uci.set('homeproxy', group.id, 'nodes', order);
+					}
+					return;
+				}
+				const widget = splitSelection.widget;
+				if (!widget)
+					return;
+				const items = {};
+				widget.querySelectorAll('.item').forEach((item) => {
+					const value = item.querySelector('input[type="hidden"]')?.value;
+					if (value)
+						items[value] = item;
+				});
+				const addItem = widget.querySelector('.add-item');
+				order.forEach((id) => {
+					if (items[id])
+						widget.insertBefore(items[id], addItem);
+				});
+				splitSelection.entries = currentEntries();
+				splitSelection.enforcing = true;
+				widget.dispatchEvent(new Event('cbi-dynlist-change', { bubbles: true }));
+				splitSelection.enforcing = false;
+			};
+			const makeRow = (id, draggable) => {
+				const label = E('span', { 'class': 'homeproxy-running-label' }, proxy_nodes[id]);
+				const badge = E('span', { 'class': 'homeproxy-node-delay' }, _('Not tested'));
+				const children = [];
+				if (draggable) {
+					const handle = E('span', {
+						'class': 'homeproxy-drag-handle',
+						'title': _('Drag to reorder')
+					}, '≡');
+					handle.style.flex = '0 0 auto';
+					handle.style.cursor = 'grab';
+					handle.style.padding = '0 0.3em';
+					children.push(handle);
+				}
+				children.push(label, badge);
+				const row = E('div', {
+					'class': 'homeproxy-running-node',
+					'data-node': id,
+					'draggable': draggable ? true : null
+				}, children);
+				row.style.padding = '0.2em 0.5em';
+				row.style.margin = '0.15em 0';
+				row.style.border = '1px solid var(--border-color-medium, rgba(128,128,128,0.35))';
+				row.style.borderRadius = '0.25em';
+				if (!draggable)
+					return row;
+				row.addEventListener('dragstart', (ev) => {
+					ev.stopPropagation();
+					draggingRow = row;
+					row.classList.add('dragging');
+					ev.dataTransfer?.setData('text/plain', id);
+					if (ev.dataTransfer)
+						ev.dataTransfer.effectAllowed = 'move';
+				});
+				row.addEventListener('dragend', (ev) => {
+					ev.stopPropagation();
+					row.classList.remove('dragging');
+					draggingRow = null;
+					syncOrder();
+					update();
+				});
+				row.addEventListener('dragover', (ev) => {
+					if (!draggingRow || draggingRow === row || draggingRow.parentNode !== box)
+						return;
+					ev.preventDefault();
+					ev.stopPropagation();
+					const rect = row.getBoundingClientRect();
+					const after = ev.clientY > rect.top + rect.height / 2;
+					box.insertBefore(draggingRow, after ? row.nextSibling : row);
+				});
+				row.addEventListener('drop', (ev) => { ev.preventDefault(); ev.stopPropagation(); });
+				row.addEventListener('touchstart', () => {
+					draggingRow = row;
+					row.classList.add('dragging');
+				}, { passive: true });
+				row.addEventListener('touchmove', (ev) => {
+					if (draggingRow !== row)
+						return;
+					const touch = ev.touches[0];
+					const target = Array.from(box.querySelectorAll('.homeproxy-running-node'))
+						.find((el) => {
+							const rect = el.getBoundingClientRect();
+							return touch.clientY > rect.top && touch.clientY < rect.bottom;
+						});
+					if (target && target !== row) {
+						const rect = target.getBoundingClientRect();
+						const after = touch.clientY > rect.top + rect.height / 2;
+						box.insertBefore(row, after ? target.nextSibling : target);
+					}
+					ev.preventDefault();
+				}, { passive: false });
+				row.addEventListener('touchcancel', () => {
+					row.classList.remove('dragging');
+					if (draggingRow === row)
+						draggingRow = null;
+					update();
+				});
+				row.addEventListener('touchend', () => {
+					if (draggingRow !== row)
+						return;
+					row.classList.remove('dragging');
+					draggingRow = null;
+					syncOrder();
+					update();
+				});
+				return row;
+			};
+			const update = () => {
+				rehydrateOutboundDelayState();
+				if (draggingRow && !draggingRow.isConnected)
+					draggingRow = null;
+				if (!draggingRow) {
+					const ids = runningIds();
+					let strategy = null;
+					try { strategy = splitStrategyOption.formvalue(section_id); } catch (e) {}
+					const draggable = strategy !== 'select' && ids.length > 1;
+					box.replaceChildren();
+					if (!ids.length)
+						box.appendChild(E('div', { 'class': 'homeproxy-running-empty' },
+							_('No node selected')));
+					else
+						ids.forEach((id) => box.appendChild(makeRow(id, draggable)));
+				}
+				box.querySelectorAll('.homeproxy-running-node').forEach((row) => {
+					const badge = row.querySelector('.homeproxy-node-delay');
+					styleDelayRow(row, row.querySelector('.homeproxy-running-label'),
+						badge, row.getAttribute('data-node'));
+					badge.style.marginRight = '0.2em';
+				});
+			};
+			splitSelection.repaint = update;
+			splitStrategyOption.onchange = () => window.setTimeout(update, 0);
+			splitSelectOption.onchange = () => window.setTimeout(update, 0);
+			update();
+			return box;
+		};
+		/* Rule split settings end */
 
 		/* ACL settings start */
 		s.tab('control', _('Access Control'));

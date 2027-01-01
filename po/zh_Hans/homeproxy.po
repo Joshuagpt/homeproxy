@@ -3218,3 +3218,51 @@ msgstr "实际运行节点及顺序，可拖动排序；Fallback 最上面的节
 
 msgid "Drag to reorder"
 msgstr "拖动排序"
+
+msgid "Rule split"
+msgstr "规则分流"
+
+msgid "Split rule"
+msgstr "分流规则"
+
+msgid "Add a split rule"
+msgstr "添加分流规则"
+
+msgid "Custom rule"
+msgstr "自定义规则"
+
+msgid "New rule"
+msgstr "新规则"
+
+msgid "Strategy · Exit"
+msgstr "策略·出口"
+
+msgid "Match type"
+msgstr "匹配方式"
+
+msgid "Preset category"
+msgstr "预设分类"
+
+msgid "Custom domains"
+msgstr "自定义域名"
+
+msgid "Remote rule set"
+msgstr "远程规则集"
+
+msgid "Exit strategy"
+msgstr "出口策略"
+
+msgid "One domain suffix per entry, e.g. example.com."
+msgstr "每行一个域名后缀，如 example.com。"
+
+msgid "Remote .srs rule set URL."
+msgstr "远程 .srs 规则集 URL。"
+
+msgid "Custom routing is active; rule split does not take effect."
+msgstr "自定义路由生效中，规则分流不生效。"
+
+msgid "A rule named \"%s\" already exists."
+msgstr "名为“%s”的规则已存在。"
+
+msgid "Failed to add rule: %s"
+msgstr "添加规则失败：%s"
