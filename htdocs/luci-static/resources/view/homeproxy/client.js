@@ -72,14 +72,47 @@ function saveOutboundDelayResults() {
 	catch (e) {}
 }
 
+/* The view module may outlive several tab switches while another
+ * render updated sessionStorage; merge it back before painting so
+ * returning to this tab restores the last running-list state at
+ * once instead of waiting for the next delay poll. A stopped
+ * service clears both copies, so this cannot resurrect stale
+ * delays after a stop. */
+function rehydrateOutboundDelayState() {
+	try {
+		const last = +sessionStorage.getItem('homeproxy-delay-last') || 0;
+		const stored = JSON.parse(sessionStorage.getItem('homeproxy-delay-results') || '{}');
+		if (last > outboundDelayState.lastTest) {
+			outboundDelayState.results = stored;
+			outboundDelayState.lastTest = last;
+		} else {
+			for (let k in stored)
+				if (!(k in outboundDelayState.results))
+					outboundDelayState.results[k] = stored[k];
+		}
+		if (!outboundDelayState.current)
+			outboundDelayState.current = sessionStorage.getItem('homeproxy-delay-current') || null;
+	} catch (e) {}
+}
+
+/* Only the newest poll registration per running-list kind may act;
+ * re-rendering a tab must not leave stale callbacks behind that
+ * test the wrong nodes or clear the restored state. */
+const runningDelayPollTokens = {};
+let runningDelayPollSeq = 0;
+
 function getServiceStatus() {
-	return L.resolveDefault(callServiceList('homeproxy'), {}).then((res) => {
-		let isRunning = false;
+	/* Resolve true/false for a definite answer; null when the RPC
+	 * itself failed, so a transient ubus error while switching
+	 * tabs is not mistaken for a stopped service and does not wipe
+	 * the cached running-list delays. */
+	return callServiceList('homeproxy').then((res) => {
 		try {
-			isRunning = res['homeproxy']['instances']['sing-box-c']['running'];
-		} catch (e) { }
-		return isRunning;
-	});
+			return !!res['homeproxy']['instances']['sing-box-c']['running'];
+		} catch (e) {
+			return false;
+		}
+	}).catch(() => null);
 }
 
 function renderStatus(isRunning, version) {
@@ -138,7 +171,9 @@ return view.extend({
 		s = m.section(form.TypedSection);
 		s.render = function () {
 			poll.add(function () {
-				return L.resolveDefault(getServiceStatus()).then((res) => {
+				return getServiceStatus().then((res) => {
+					if (res === null)
+						return;
 					let view = document.getElementById('service_status');
 					view.innerHTML = renderStatus(res, features.version);
 				});
@@ -190,10 +225,24 @@ return view.extend({
 		};
 		/* Shared reuse-connection delay polling for the running list
 		 * (URLTest/Fallback list and the single Select node). */
-		const pollRunningDelays = (getTags, updateLabels) => {
-			poll.add(() => {
+		const pollRunningDelays = (getTags, updateLabels, kind) => {
+			const token = ++runningDelayPollSeq;
+			runningDelayPollTokens[kind] = token;
+			const tick = () => {
+				if (runningDelayPollTokens[kind] !== token)
+					return;
 				const strategy = savedStrategy();
+				/* Only the widget matching the saved strategy polls;
+				 * the hidden Select/list widget must not test its own
+				 * nodes or consume the shared test interval. */
+				if ((strategy === 'select') !== (kind === 'select'))
+					return;
 				return getServiceStatus().then((isRunning) => {
+					if (isRunning === null) {
+						/* RPC failed: keep and repaint cached state. */
+						updateLabels();
+						return;
+					}
 					if (!isRunning || !strategy) {
 						/* Service stopped: stale delays/current marker
 						 * would imply nodes are currently usable. */
@@ -212,6 +261,7 @@ return view.extend({
 					if (strategy === 'select') {
 						/* main-out is the selected node itself. */
 						outboundDelayState.current = getTags()[0] || null;
+						try { sessionStorage.setItem('homeproxy-delay-current', outboundDelayState.current || ''); } catch (e) {}
 						updateLabels();
 					} else {
 						callMainOutbound().then((res) => {
@@ -237,7 +287,13 @@ return view.extend({
 						updateLabels();
 					}).catch(() => {}).finally(() => outboundDelayState.inFlight = false);
 				});
-			});
+			};
+			poll.add(tick);
+			/* Paint/refresh immediately on (re)render, e.g. when
+			 * returning from another tab, instead of waiting for
+			 * the next poll interval. Cached results show at once;
+			 * a retest only runs if the interval has elapsed. */
+			tick();
 		};
 		const styleDelayRow = (row, label, badge, nodeId) => {
 			row.title = label.textContent;
@@ -320,6 +376,7 @@ return view.extend({
 			const badge = E('span', { 'class': 'homeproxy-node-delay' }, _('Not tested'));
 			const row = E('div', { 'class': 'item' }, [ label, badge ]);
 			const update = () => {
+				rehydrateOutboundDelayState();
 				const id = nodeId();
 				label.textContent = proxy_nodes[id] || _('No node selected');
 				styleDelayRow(row, label, badge, id);
@@ -333,7 +390,7 @@ return view.extend({
 				badge.style.flex = '0 0 auto';
 				badge.style.marginRight = '0';
 			};
-			pollRunningDelays(() => nodeId() ? [nodeId()] : [], update);
+			pollRunningDelays(() => nodeId() ? [nodeId()] : [], update, 'select');
 			/* Reflect dropdown changes immediately, not only on poll. */
 			window.setTimeout(() => {
 				const selectEl = document.getElementById(
@@ -474,6 +531,7 @@ return view.extend({
 				});
 			};
 			const updateDelayLabels = () => {
+				rehydrateOutboundDelayState();
 				syncDropdown();
 				rebuildExpanded();
 				widget.querySelectorAll('.item').forEach((item) => {
@@ -501,7 +559,7 @@ return view.extend({
 						row.getAttribute('data-node'));
 				});
 			};
-			pollRunningDelays(() => expandEntries(entries()), updateDelayLabels);
+			pollRunningDelays(() => expandEntries(entries()), updateDelayLabels, 'list');
 			widget.addEventListener('cbi-dynlist-change', () => {
 				if (!enforcing) {
 					/* Mutual exclusion: a group replaces nodes and
