@@ -426,11 +426,22 @@ return view.extend({
 			const widget = hp.CBIStaticList.prototype.renderWidget.apply(this, arguments);
 			runningSelection.listWidget = widget;
 			/* Selection only: add/remove here, reorder solely in
-			 * the running list below. Block dynlist dragging. */
+			 * the running list below. Block dynlist dragging.
+			 * LuCI dynlist drags via HTML5 drag events on desktop
+			 * but via touchstart/touchmove/touchend on touch
+			 * screens, so block both. Touch handlers only stop
+			 * propagation (no preventDefault) so page scrolling
+			 * and the tap on the remove mark keep working. */
 			['dragstart', 'dragenter', 'dragover', 'drop'].forEach((type) => {
 				widget.addEventListener(type, (ev) => {
 					ev.preventDefault();
 					ev.stopPropagation();
+				}, true);
+			});
+			['touchstart', 'touchmove', 'touchend', 'touchcancel'].forEach((type) => {
+				widget.addEventListener(type, (ev) => {
+					if (ev.target.closest('.item'))
+						ev.stopPropagation();
 				}, true);
 			});
 			const entries = () => Array.from(
