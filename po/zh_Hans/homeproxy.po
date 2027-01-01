@@ -3176,3 +3176,12 @@ msgstr "输入分组名"
 
 msgid "Select nodes in this group. Drag to reorder. A node may belong to multiple groups. Delay test uses the current selection, including unsaved changes; editing a node refreshes its name here after saving."
 msgstr "选择该分组的节点，可拖动排序；同一节点可加入多个分组。测速测当前选择（含未保存）；节点编辑保存后名称在此同步刷新。"
+
+msgid "Please enter a group name."
+msgstr "请输入分组名。"
+
+msgid "A group named \"%s\" already exists."
+msgstr "已存在名为「%s」的分组。"
+
+msgid "Failed to add group: %s"
+msgstr "添加分组失败：%s"

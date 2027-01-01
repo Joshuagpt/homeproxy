@@ -1726,51 +1726,56 @@ return view.extend({
 				'class': 'cbi-section-create-name',
 				'placeholder': _('Enter group name')
 			});
+			/* The button is never disabled: validation happens on
+			 * click with a visible notification, so a missed input
+			 * event (IME composition, paste) cannot leave the add
+			 * path silently dead. Creation goes through LuCI's own
+			 * GridSection.handleAdd, exactly like the node tab. */
 			const addBtn = E('button', {
 				'class': 'cbi-button cbi-button-add',
+				'type': 'button',
 				'title': _('Add'),
-				'disabled': true,
-				'click': ui.createHandlerFn(this, (ev) => {
+				'click': (ev) => {
+					ev.preventDefault();
 					const label = nameEl.value.trim();
 					let duplicate = false;
 					uci.sections(data[0], 'node_group', (res) => {
 						if ((res.label || res['.name']) === label)
 							duplicate = true;
 					});
-					if (!label || duplicate)
+					if (!label) {
+						ui.addNotification(null, E('p', _('Please enter a group name.')));
+						nameEl.focus();
 						return;
+					}
+					if (duplicate) {
+						ui.addNotification(null, E('p', _('A group named "%s" already exists.').format(label)));
+						nameEl.focus();
+						return;
+					}
 					let sid;
 					do {
 						sid = 'group_' + hp.calcStringMD5(label + Date.now() + Math.random()).slice(0, 16);
 					} while (uci.get(data[0], sid));
-					section.map.data.add(data[0], 'node_group', sid);
-					uci.set(data[0], sid, 'label', label);
-					section.map.addedSection = sid;
-					return section.renderMoreOptionsModal(sid);
-				})
+					try {
+						const result = section.handleAdd(ev, sid);
+						/* handleAdd opens the edit modal asynchronously;
+						 * setting the label synchronously here means the
+						 * modal already shows the typed name. */
+						uci.set(data[0], sid, 'label', label);
+						nameEl.value = '';
+						Promise.resolve(result).catch((err) => {
+							ui.addNotification(null, E('p', _('Failed to add group: %s').format(err?.message || err)));
+						});
+					} catch (err) {
+						ui.addNotification(null, E('p', _('Failed to add group: %s').format(err?.message || err)));
+					}
+				}
 			}, [ _('Add') ]);
-			const checkName = () => {
-				const label = nameEl.value.trim();
-				let duplicate = false;
-				uci.sections(data[0], 'node_group', (res) => {
-					if ((res.label || res['.name']) === label)
-						duplicate = true;
-				});
-				addBtn.disabled = (!label || duplicate) ? true : null;
-				nameEl.title = duplicate ? _('Expecting: %s').format(_('unique value')) : '';
-			};
-			/* 'input'/'compositionend', not just 'keyup': selecting a
-			 * Chinese IME candidate or pasting fires no keyup with the
-			 * final value, which left the button disabled forever. */
-			nameEl.addEventListener('input', checkName);
-			nameEl.addEventListener('compositionend', checkName);
-			nameEl.addEventListener('keyup', checkName);
-			nameEl.addEventListener('blur', checkName);
 			nameEl.addEventListener('keydown', (ev) => {
 				if (ev.key === 'Enter') {
-					checkName();
-					if (!addBtn.disabled)
-						addBtn.click();
+					ev.preventDefault();
+					addBtn.click();
 				}
 			});
 			return E('div', { 'class': 'cbi-section-create' }, [
