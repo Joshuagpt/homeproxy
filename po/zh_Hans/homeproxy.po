@@ -3204,8 +3204,11 @@ msgstr "未选择节点"
 msgid "Node group · %s"
 msgstr "节点分组·%s"
 
-msgid "Pick one node group, or individual nodes (mutually exclusive). Drag to reorder, including nodes in a group; Fallback prefers the topmost node. Takes effect after Save & Apply."
-msgstr "选择一个节点分组，或单个节点（二者互斥）。可拖动排序，分组内节点也可拖动；Fallback 最上面的节点最优先。保存并应用后生效。"
+msgid "Pick one node group, or individual nodes (mutually exclusive). Reorder in the running list below; Fallback prefers the topmost node. Takes effect after Save & Apply."
+msgstr "选择一个节点分组，或单个节点（二者互斥）。在下方运行列表中拖动排序；Fallback 最上面的节点最优先。保存并应用后生效。"
+
+msgid "Actual nodes in use order. Drag to reorder."
+msgstr "实际运行节点及顺序，可拖动排序。"
 
 msgid "Drag to reorder"
 msgstr "拖动排序"
