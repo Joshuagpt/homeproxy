@@ -132,8 +132,11 @@ function decorateGroupNodeList(widget, data, nodeSections) {
 				node.label || ((node.address || '') + ':' + (node.port || '')));
 		item.style.display = 'flex';
 		item.style.alignItems = 'center';
-		item.style.width = '100%';
-		item.style.maxWidth = '100%';
+		/* Reserve room on the right for the edit button, which sits
+		 * outside the item box, to the right of the remove mark. */
+		item.style.position = 'relative';
+		item.style.width = 'calc(100% - 5em)';
+		item.style.maxWidth = 'calc(100% - 5em)';
 		item.style.boxSizing = 'border-box';
 		label.style.flex = '1 1 auto';
 		label.style.minWidth = '0';
@@ -148,7 +151,7 @@ function decorateGroupNodeList(widget, data, nodeSections) {
 			}, formatNodeDelay(input.value));
 			badge.style.flex = '0 0 5.5em';
 			badge.style.textAlign = 'right';
-			badge.style.marginRight = '0.5em';
+			badge.style.marginRight = '1.8em';
 			badge.style.fontVariantNumeric = 'tabular-nums';
 			const result = nodeDelayState.results[input.value];
 			if (result != null) {
@@ -170,8 +173,15 @@ function decorateGroupNodeList(widget, data, nodeSections) {
 						section.renderMoreOptionsModal(input.value, ev);
 				}
 			}, [ _('Edit') ]);
-			editBtn.style.flex = '0 0 auto';
-			editBtn.style.marginRight = '1.8em';
+			/* Outside the item box: the box keeps only the node
+			 * name, delay and remove mark. Absolute positioning
+			 * keeps the button fixed at the right on narrow
+			 * screens while the name ellipsizes. */
+			editBtn.style.position = 'absolute';
+			editBtn.style.right = '-5em';
+			editBtn.style.top = '50%';
+			editBtn.style.transform = 'translateY(-50%)';
+			editBtn.style.width = '4.5em';
 			item.insertBefore(editBtn, input);
 		}
 	});
