@@ -229,6 +229,10 @@ return view.extend({
 		 * strategy repaints the newly shown list from cache at once
 		 * instead of leaving badges from before the switch. */
 		const runningListRepainters = {};
+		/* Definite service state for the running-strategy line;
+		 * null until the first status answer, kept across RPC
+		 * failures so the line does not flicker to not running. */
+		let runningServiceState = null;
 		const repaintAllRunningLists = () => {
 			Object.values(runningListRepainters).forEach((fn) => {
 				try { fn(); } catch (e) {}
@@ -263,6 +267,8 @@ return view.extend({
 					return;
 				}
 				return getServiceStatus().then((isRunning) => {
+					if (isRunning !== null)
+						runningServiceState = isRunning;
 					if (isRunning === null) {
 						/* RPC failed: keep and repaint cached state. */
 						repaintAllRunningLists();
@@ -426,11 +432,22 @@ return view.extend({
 			const widget = hp.CBIStaticList.prototype.renderWidget.apply(this, arguments);
 			runningSelection.listWidget = widget;
 			/* Selection only: add/remove here, reorder solely in
-			 * the running list below. Block dynlist dragging. */
+			 * the running list below. Block dynlist dragging.
+			 * LuCI dynlist drags via HTML5 drag events on desktop
+			 * but via touchstart/touchmove/touchend on touch
+			 * screens, so block both. Touch handlers only stop
+			 * propagation (no preventDefault) so page scrolling
+			 * and the tap on the remove mark keep working. */
 			['dragstart', 'dragenter', 'dragover', 'drop'].forEach((type) => {
 				widget.addEventListener(type, (ev) => {
 					ev.preventDefault();
 					ev.stopPropagation();
+				}, true);
+			});
+			['touchstart', 'touchmove', 'touchend', 'touchcancel'].forEach((type) => {
+				widget.addEventListener(type, (ev) => {
+					if (ev.target.closest('.item'))
+						ev.stopPropagation();
 				}, true);
 			});
 			const entries = () => Array.from(
@@ -666,6 +683,25 @@ return view.extend({
 				});
 				return row;
 			};
+			/* Pure text line above the node rows: the strategy
+			 * actually running (saved config), so an unsaved
+			 * strategy switch does not move it. No box, left
+			 * aligned with the rows, same on desktop and phone. */
+			const paintStrategyLine = (line) => {
+				const labels = {
+					urltest: _('Automatic test (URLTest)'),
+					fallback: _('Failover (Fallback)'),
+					select: _('Manual selection (Select)')
+				};
+				const strategy = savedStrategy();
+				if (runningServiceState === false || !strategy) {
+					line.textContent = '· ' + _('NOT RUNNING');
+					line.style.color = 'var(--text-color-medium, gray)';
+				} else {
+					line.textContent = '· ' + labels[strategy];
+					line.style.color = 'var(--success-color, #2e8b57)';
+				}
+			};
 			const update = () => {
 				rehydrateOutboundDelayState();
 				if (draggingRow && !draggingRow.isConnected)
@@ -674,6 +710,14 @@ return view.extend({
 					const ids = runningIds();
 					const draggable = currentStrategy() !== 'select' && ids.length > 1;
 					box.replaceChildren();
+					const strategyLine = E('div', {
+						'class': 'homeproxy-running-strategy'
+					});
+					strategyLine.style.fontWeight = 'bold';
+					strategyLine.style.textAlign = 'left';
+					strategyLine.style.padding = '0 0 0.15em 0';
+					paintStrategyLine(strategyLine);
+					box.appendChild(strategyLine);
 					if (!ids.length) {
 						const groupEntry = runningSelection.entries
 							.find((v) => typeof v === 'string' && v.startsWith('group:'));
@@ -683,6 +727,9 @@ return view.extend({
 						ids.forEach((id) => box.appendChild(makeRow(id, draggable)));
 					}
 				}
+				const existingLine = box.querySelector('.homeproxy-running-strategy');
+				if (existingLine)
+					paintStrategyLine(existingLine);
 				box.querySelectorAll('.homeproxy-running-node').forEach((row) => {
 					const badge = row.querySelector('.homeproxy-node-delay');
 					styleDelayRow(row, row.querySelector('.homeproxy-running-label'),
