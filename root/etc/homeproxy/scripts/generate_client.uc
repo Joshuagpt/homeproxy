@@ -395,11 +395,18 @@ function generate_transport(node) {
 	case 'quic':
 		return { type: 'quic' };
 	case 'xhttp': {
+		/* The pinned kernel resolves xhttp "auto" unconditionally to
+		 * packet-up; Xray resolves Reality to stream-one. Translate
+		 * here so Reality nodes match Xray/v2rayN behaviour. */
+		const effective_mode = (mode) => {
+			mode = normalizeXhttpMode(mode);
+			return (mode === 'auto' && node.tls_reality === '1') ? 'stream-one' : mode;
+		};
 		let transport = {
 			type: 'xhttp',
 			host: node.httpupgrade_host,
 			path: node.http_path,
-			mode: normalizeXhttpMode(node.xhttp_mode),
+			mode: effective_mode(node.xhttp_mode),
 			x_padding_bytes: (isEmpty(node.xhttp_padding_bytes) || node.xhttp_padding_bytes === '0')
 				? '100-1000' : node.xhttp_padding_bytes
 		};
@@ -415,9 +422,10 @@ function generate_transport(node) {
 				die(sprintf("XHTTP advanced options in node '%s' must be a non-empty JSON object.", node.label || node['.name']));
 
 			let translated = translateXhttpExtra(extra, false,
-				normalizeXhttpMode(extra.mode || node.xhttp_mode));
+				effective_mode(extra.mode || node.xhttp_mode));
 			for (let key in translated)
 				transport[key] = translated[key];
+			transport.mode = effective_mode(extra.mode || node.xhttp_mode);
 		}
 		return transport;
 	}
@@ -553,6 +561,100 @@ if (match(proxy_mode, /tun/)) {
 
 const log_level = uci.get(uciconfig, ucimain, 'log_level') || 'warn';
 /* UCI config end */
+
+/* Expand main_urltest_nodes entries: "group:<section>" expands to the
+ * group's nodes in group order; plain entries are node sections.
+ * Deleted nodes/groups and duplicates are dropped. */
+function expand_main_nodes(entries) {
+	const result = [];
+	const add_node = (name) => {
+		if (!isEmpty(name) && uci.get(uciconfig, name, 'type') &&
+		    !~index(result, name))
+			push(result, name);
+	};
+	for (let entry in (entries || [])) {
+		if (type(entry) === 'string' && substr(entry, 0, 6) === 'group:') {
+			const group = uci.get_all(uciconfig, substr(entry, 6)) || {};
+			if (group['.type'] === 'node_group') {
+				const nodes = (type(group.nodes) === 'array') ? group.nodes :
+					(isEmpty(group.nodes) ? [] : [group.nodes]);
+				for (let name in nodes)
+					add_node(name);
+			}
+		} else {
+			add_node(entry);
+		}
+	}
+	return result;
+}
+
+/* Rule split (preset modes only; custom routing keeps its own rules).
+ * Enabled rules in UCI order; first match wins. Match descriptors are
+ * resolved here so DNS, outbound and route generation share them. */
+const split_presets = ['google', 'openai', 'youtube', 'telegram', 'github',
+	'microsoft', 'apple', 'netflix', 'google-gemini'];
+const split_rules = [];
+const split_rulesets = [];
+if (routing_mode !== 'custom') {
+	const seen_ruleset = {};
+	uci.foreach(uciconfig, 'routing_split_rule', (cfg) => {
+		if (cfg.enabled !== '1')
+			return;
+		const strategy = (cfg.strategy in ['urltest', 'fallback', 'select', 'direct', 'reject'])
+			? cfg.strategy : 'urltest';
+		let match_desc = null;
+		if (cfg.match_type === 'preset' && cfg.preset in split_presets) {
+			const tag = 'geosite-' + cfg.preset;
+			if (!seen_ruleset[tag]) {
+				seen_ruleset[tag] = true;
+				push(split_rulesets, {
+					type: 'remote', tag: tag, format: 'binary',
+					url: 'https://fastly.jsdelivr.net/gh/1715173329/sing-geosite@rule-set-unstable/geosite-' + cfg.preset + '.srs',
+					update_interval: '1d'
+				});
+			}
+			match_desc = { rule_set: tag };
+		} else if (cfg.match_type === 'remote_ruleset' &&
+			   type(cfg.ruleset_url) === 'string' &&
+			   match(cfg.ruleset_url, /^https?:\/\//)) {
+			let tag = seen_ruleset[cfg.ruleset_url];
+			if (!tag) {
+				tag = 'split-' + cfg['.name'] + '-rule';
+				seen_ruleset[cfg.ruleset_url] = tag;
+				push(split_rulesets, {
+					type: 'remote', tag: tag, format: 'binary',
+					url: cfg.ruleset_url, update_interval: '1d'
+				});
+			}
+			match_desc = { rule_set: tag };
+		} else if (cfg.match_type === 'custom_domain') {
+			const raw = (type(cfg.domain_suffix) === 'array') ? cfg.domain_suffix :
+				(isEmpty(cfg.domain_suffix) ? [] : [cfg.domain_suffix]);
+			const suffixes = [];
+			for (let domain in raw) {
+				domain = trim(domain);
+				if (substr(domain, 0, 2) === '*.')
+					domain = substr(domain, 2);
+				if (!isEmpty(domain) && !~index(suffixes, domain))
+					push(suffixes, domain);
+			}
+			if (length(suffixes))
+				match_desc = { domain_suffix: suffixes };
+		}
+		if (!match_desc)
+			return;
+		let nodes = [];
+		if (strategy in ['urltest', 'fallback'])
+			nodes = expand_main_nodes((type(cfg.nodes) === 'array') ? cfg.nodes :
+				(isEmpty(cfg.nodes) ? [] : [cfg.nodes]));
+		else if (strategy === 'select' && uci.get(uciconfig, cfg.select_node, 'type'))
+			nodes = [cfg.select_node];
+		push(split_rules, {
+			name: cfg['.name'], strategy: strategy, match: match_desc, nodes: nodes,
+			tag: 'split-' + cfg['.name'] + '-out'
+		});
+	});
+}
 
 /* Config helper start */
 function parse_port(strport) {
@@ -1078,6 +1180,18 @@ if (!isEmpty(main_node)) {
 	});
 	config.dns.final = 'main-dns';
 
+	/* Split DNS follows the exit, ahead of preset DNS rules but after
+	 * the AAAA/A reject above; evaluate/match_response stays later. */
+	for (let rule in split_rules) {
+		if (rule.strategy === 'reject')
+			push(config.dns.rules, { ...rule.match, action: 'reject' });
+		else if (rule.strategy === 'direct')
+			push(config.dns.rules, { ...rule.match, action: 'route',
+				server: (routing_mode === 'bypass_mainland_china') ? 'china-dns' : 'default-dns' });
+		else
+			push(config.dns.rules, { ...rule.match, action: 'route', server: 'main-dns' });
+	}
+
 	if (length(direct_domain_list))
 		push(config.dns.rules, {
 			rule_set: 'direct-domain',
@@ -1306,32 +1420,6 @@ if (match(proxy_mode, /tun/))
 	});
 /* Inbound end */
 
-/* Expand main_urltest_nodes entries: "group:<section>" expands to the
- * group's nodes in group order; plain entries are node sections.
- * Deleted nodes/groups and duplicates are dropped. */
-function expand_main_nodes(entries) {
-	const result = [];
-	const add_node = (name) => {
-		if (!isEmpty(name) && uci.get(uciconfig, name, 'type') &&
-		    !~index(result, name))
-			push(result, name);
-	};
-	for (let entry in (entries || [])) {
-		if (type(entry) === 'string' && substr(entry, 0, 6) === 'group:') {
-			const group = uci.get_all(uciconfig, substr(entry, 6)) || {};
-			if (group['.type'] === 'node_group') {
-				const nodes = (type(group.nodes) === 'array') ? group.nodes :
-					(isEmpty(group.nodes) ? [] : [group.nodes]);
-				for (let name in nodes)
-					add_node(name);
-			}
-		} else {
-			add_node(entry);
-		}
-	}
-	return result;
-}
-
 /* Outbound start */
 config.endpoints = [];
 
@@ -1421,6 +1509,49 @@ if (!isEmpty(main_node)) {
 		} else {
 			push(config.outbounds, generate_outbound(main_udp_node_cfg));
 			config.outbounds[length(config.outbounds)-1].tag = 'main-udp-out';
+		}
+	}
+
+	/* Split rule exits: one outbound group per rule so the Clash API
+	 * can report its current node (step 3). Empty exits degrade to
+	 * direct instead of emitting an empty group. */
+	const split_interval = uci.get(uciconfig, ucimain, 'main_urltest_interval');
+	const split_tolerance = uci.get(uciconfig, ucimain, 'main_urltest_tolerance');
+	for (let rule in split_rules) {
+		if (rule.strategy in ['direct', 'reject'])
+			continue;
+		if (!length(rule.nodes)) {
+			push(config.outbounds, {
+				type: 'direct', tag: rule.tag,
+				routing_mark: strToInt(self_mark)
+			});
+		} else if (rule.strategy === 'select') {
+			const node_cfg = uci.get_all(uciconfig, rule.nodes[0]) || {};
+			if (node_cfg.type === 'wireguard') {
+				push(config.endpoints, generate_endpoint(node_cfg));
+				config.endpoints[length(config.endpoints)-1].tag = rule.tag;
+			} else {
+				push(config.outbounds, generate_outbound(node_cfg));
+				config.outbounds[length(config.outbounds)-1].tag = rule.tag;
+			}
+		} else if (rule.strategy === 'fallback') {
+			push(config.outbounds, {
+				type: 'fallback', tag: rule.tag,
+				outbounds: map(rule.nodes, (k) => `cfg-${k}-out`),
+				blacklist_timeout: strToTime(split_interval || '300')
+			});
+			urltest_nodes = [...urltest_nodes,
+				...filter(rule.nodes, (l) => !~index(urltest_nodes, l))];
+		} else {
+			push(config.outbounds, {
+				type: 'urltest', tag: rule.tag,
+				outbounds: map(rule.nodes, (k) => `cfg-${k}-out`),
+				interval: strToTime(split_interval || '300'),
+				tolerance: strToInt(split_tolerance),
+				idle_timeout: (strToInt(split_interval) > 1800) ? `${split_interval * 2}s` : null
+			});
+			urltest_nodes = [...urltest_nodes,
+				...filter(rule.nodes, (l) => !~index(urltest_nodes, l))];
 		}
 	}
 
@@ -1549,6 +1680,19 @@ if (!isEmpty(main_node)) {
 		strategy: (ipv6_support !== '1') ? 'prefer_ipv4' : null
 	};
 
+	/* Split rules first (after hijack-dns/sniff): first match wins,
+	 * ahead of preset rules and the dedicated UDP rule, so a split
+	 * rule covers both TCP and UDP for its domains. Unmatched
+	 * traffic falls through to the preset mode / main strategy. */
+	for (let rule in split_rules) {
+		if (rule.strategy === 'reject')
+			push(config.route.rules, { ...rule.match, action: 'reject' });
+		else if (rule.strategy === 'direct')
+			push(config.route.rules, { ...rule.match, action: 'route', outbound: 'direct-out' });
+		else
+			push(config.route.rules, { ...rule.match, action: 'route', outbound: rule.tag });
+	}
+
 	/* Direct list */
 	if (length(direct_domain_list))
 		push(config.route.rules, {
@@ -1627,6 +1771,9 @@ if (!isEmpty(main_node)) {
 			http_client: http_client_for('main-out')
 		});
 	}
+
+	for (let ruleset in split_rulesets)
+		push(config.route.rule_set, { ...ruleset, http_client: http_client_for('main-out') });
 
 	if (isEmpty(config.route.rule_set))
 		config.route.rule_set = null;
@@ -1725,7 +1872,7 @@ if (!isEmpty(main_node)) {
 /* Routing rules end */
 
 /* Experimental start */
-if (routing_mode in ['bypass_mainland_china', 'custom']) {
+if (routing_mode in ['bypass_mainland_china', 'custom'] || length(split_rulesets)) {
 	config.experimental = {
 		cache_file: {
 			enabled: true,
