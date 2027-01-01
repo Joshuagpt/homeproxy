@@ -118,12 +118,18 @@ function groupNodeIds(data, section_id) {
 
 /* Show the last delay result next to each node in a group's edit
  * list, using the same colours and live updates as the node page. */
-function decorateGroupNodeList(widget) {
+function decorateGroupNodeList(widget, data, nodeSections) {
 	widget.querySelectorAll('.item').forEach((item) => {
 		const input = item.querySelector('input[type="hidden"]');
 		const label = item.querySelector('span');
 		if (!input || !label)
 			return;
+		/* Refresh the title from UCI so a node renamed in the nested
+		 * edit modal shows its new name back in the group list. */
+		const node = uci.get(data[0], input.value);
+		if (node)
+			label.textContent = String.format('%s %s', hp.nodePrefix(node),
+				node.label || ((node.address || '') + ':' + (node.port || '')));
 		item.style.display = 'flex';
 		item.style.alignItems = 'center';
 		item.style.width = '100%';
@@ -142,7 +148,7 @@ function decorateGroupNodeList(widget) {
 			}, formatNodeDelay(input.value));
 			badge.style.flex = '0 0 5.5em';
 			badge.style.textAlign = 'right';
-			badge.style.marginRight = '1.8em';
+			badge.style.marginRight = '0.5em';
 			badge.style.fontVariantNumeric = 'tabular-nums';
 			const result = nodeDelayState.results[input.value];
 			if (result != null) {
@@ -151,6 +157,22 @@ function decorateGroupNodeList(widget) {
 					(result.delay > 500 ? 'var(--warning-color, #e67e22)' : 'var(--success-color, #2e8b57)');
 			}
 			item.insertBefore(badge, input);
+		}
+		if (!item.querySelector('.homeproxy-node-edit')) {
+			const editBtn = E('button', {
+				'class': 'cbi-button cbi-button-edit homeproxy-node-edit',
+				'type': 'button',
+				'click': (ev) => {
+					ev.preventDefault();
+					const section = (nodeSections || []).find((sec) =>
+						sec.cfgsections().includes(input.value)) || (nodeSections || [])[0];
+					if (section)
+						section.renderMoreOptionsModal(input.value, ev);
+				}
+			}, [ _('Edit') ]);
+			editBtn.style.flex = '0 0 auto';
+			editBtn.style.marginRight = '1.8em';
+			item.insertBefore(editBtn, input);
 		}
 	});
 }
@@ -1530,6 +1552,7 @@ return view.extend({
 
 	render(data) {
 		let m, s, o, ss, so;
+		const nodeGridSections = [];
 		let main_node = uci.get(data[0], 'config', 'main_node');
 		let routing_mode = uci.get(data[0], 'config', 'routing_mode');
 		let features = data[1];
@@ -1560,6 +1583,7 @@ return view.extend({
 		});
 		o = s.taboption('node', form.SectionValue, '_node', form.GridSection, 'node');
 		ss = renderNodeSettings(o.subsection, data, features, main_node, routing_mode);
+		nodeGridSections.push(ss);
 		ss.addremove = true;
 		ss.filter = function(section_id) {
 			for (let info of subinfo)
@@ -1683,17 +1707,92 @@ return view.extend({
 		ss.nodescriptions = true;
 		ss.modaltitle = L.bind(hp.loadModalTitle, this, _('Node group'), _('Add a node group'), data[0]);
 		ss.sectiontitle = L.bind(hp.loadDefaultLabel, this, data[0]);
+		/* The create input is the group label (Chinese allowed); the UCI
+		 * section name is generated so it never has to be typed. */
 		ss.renderSectionAdd = function() {
-			return hp.renderSectionAdd(this);
+			const section = this;
+			const nameEl = E('input', {
+				'type': 'text',
+				'class': 'cbi-section-create-name',
+				'placeholder': _('Enter group name')
+			});
+			const addBtn = E('button', {
+				'class': 'cbi-button cbi-button-add',
+				'title': _('Add'),
+				'disabled': true,
+				'click': ui.createHandlerFn(this, (ev) => {
+					const label = nameEl.value.trim();
+					if (!label || addBtn.disabled)
+						return;
+					let sid;
+					do {
+						sid = 'group_' + hp.calcStringMD5(label + Date.now() + Math.random()).slice(0, 16);
+					} while (uci.get(data[0], sid));
+					section.map.data.add(data[0], 'node_group', sid);
+					uci.set(data[0], sid, 'label', label);
+					section.map.addedSection = sid;
+					return section.renderMoreOptionsModal(sid, ev);
+				})
+			}, [ _('Add') ]);
+			const checkName = () => {
+				const label = nameEl.value.trim();
+				let duplicate = false;
+				uci.sections(data[0], 'node_group', (res) => {
+					if ((res.label || res['.name']) === label)
+						duplicate = true;
+				});
+				addBtn.disabled = (!label || duplicate) ? true : null;
+				nameEl.title = duplicate ? _('Expecting: %s').format(_('unique value')) : '';
+			};
+			nameEl.addEventListener('keyup', checkName);
+			nameEl.addEventListener('blur', checkName);
+			nameEl.addEventListener('keydown', (ev) => {
+				if (ev.key === 'Enter' && !addBtn.disabled)
+					addBtn.click();
+			});
+			return E('div', { 'class': 'cbi-section-create' }, [
+				E('div', {}, nameEl), addBtn
+			]);
 		};
 
 		so = ss.option(form.Value, 'label', _('Label'));
 		so.load = L.bind(hp.loadDefaultLabel, this, data[0]);
 		so.validate = L.bind(hp.validateUniqueValue, this, data[0], 'node_group', 'label');
 		so.modalonly = true;
+		/* Delay test button sits right of the label input in the modal
+		 * and tests the nodes currently selected below, saved or not. */
+		so.renderWidget = function(section_id, option_index, cfgvalue) {
+			const widget = form.Value.prototype.renderWidget.apply(this, arguments);
+			const testBtn = E('button', {
+				'class': 'cbi-button cbi-button-apply',
+				'type': 'button',
+				'click': (ev) => {
+					ev.preventDefault();
+					const modal = ev.target.closest('.cbi-map');
+					const nodes = modal ? Array.from(
+						modal.querySelectorAll('.homeproxy-group-nodes .item input[type="hidden"]')
+					).map((input) => input.value).filter((id) =>
+						uci.get(data[0], id)?.['.type'] === 'node') : [];
+					if (!nodes.length) {
+						ui.addNotification(null, E('p', _('No nodes in this group.')));
+						return;
+					}
+					testNodeDelays(nodes, ev.target, _('Test delay'));
+				}
+			}, [ _('Test delay') ]);
+			testBtn.style.flex = '0 0 auto';
+			const wrap = E('div', {}, [ widget, testBtn ]);
+			wrap.style.display = 'flex';
+			wrap.style.alignItems = 'center';
+			wrap.style.gap = '0.5em';
+			wrap.style.maxWidth = '100%';
+			widget.style.flex = '1 1 auto';
+			widget.style.minWidth = '0';
+			return wrap;
+		};
 
 		so = ss.option(hp.CBIStaticList, 'nodes', _('Nodes'),
-			_('Select nodes in this group. Drag to reorder. A node may belong to multiple groups.'));
+			_('Select nodes in this group. Drag to reorder. A node may belong to multiple groups. Delay test uses the current selection, including unsaved changes; editing a node refreshes its name here after saving.'));
 		uci.sections(data[0], 'node', (res) => {
 			so.value(res['.name'], String.format('%s %s', hp.nodePrefix(res),
 				res.label || ((res.address || '') + ':' + (res.port || ''))));
@@ -1706,31 +1805,20 @@ return view.extend({
 			return count === 1 ? _('1 node') : _('%d nodes').format(count);
 		};
 		so.renderWidget = function(section_id, option_index, cfgvalue) {
+			/* Refresh dropdown titles so renamed nodes show new names. */
+			if (Array.isArray(this.keylist) && Array.isArray(this.vallist)) {
+				this.keylist.forEach((id, i) => {
+					const node = uci.get(data[0], id);
+					if (node)
+						this.vallist[i] = String.format('%s %s', hp.nodePrefix(node),
+							node.label || ((node.address || '') + ':' + (node.port || '')));
+				});
+			}
 			const widget = hp.CBIStaticList.prototype.renderWidget.apply(this, arguments);
-			widget.addEventListener('cbi-dynlist-change', () => decorateGroupNodeList(widget));
-			decorateGroupNodeList(widget);
+			widget.classList.add('homeproxy-group-nodes');
+			widget.addEventListener('cbi-dynlist-change', () => decorateGroupNodeList(widget, data, nodeGridSections));
+			decorateGroupNodeList(widget, data, nodeGridSections);
 			return widget;
-		};
-
-		so = ss.option(form.Button, '_test_group', _('Delay'));
-		so.editable = true;
-		so.modalonly = false;
-		so.inputstyle = 'apply';
-		so.inputtitle = function(section_id) {
-			if (!groupNodeIds(data, section_id).length) {
-				this.readonly = true;
-				return _('No nodes');
-			}
-			this.readonly = false;
-			return _('Test delay');
-		};
-		so.onclick = function(ev, section_id) {
-			const nodes = groupNodeIds(data, section_id);
-			if (!nodes.length) {
-				ui.addNotification(null, E('p', _('No nodes in this group.')));
-				return Promise.resolve();
-			}
-			return testNodeDelays(nodes, ev.target, _('Test delay'));
 		};
 		/* Node groups end */
 
@@ -1747,6 +1835,7 @@ return view.extend({
 			});
 			o = s.taboption('sub_' + info.hash, form.SectionValue, '_sub_' + info.hash, form.GridSection, 'node');
 			ss = renderNodeSettings(o.subsection, data, features, main_node, routing_mode);
+			nodeGridSections.push(ss);
 			ss.filter = function(section_id) {
 				return (uci.get(data[0], section_id, 'grouphash') === info.hash);
 			}
