@@ -1606,7 +1606,7 @@ return view.extend({
 			subinfo.push({ 'hash': urlhash, 'title': title });
 		}
 
-		m = new form.Map('homeproxy', _('Edit nodes'));
+		m = new form.Map('homeproxy', _('Add and edit nodes'));
 
 		s = m.section(form.NamedSection, 'subscription', 'homeproxy');
 

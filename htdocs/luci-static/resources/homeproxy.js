@@ -14,7 +14,7 @@
 
 return baseclass.extend({
 	/* Node list prefix distinguishing transport/security variants,
-	   e.g. [vless/xhttp], [vless/reality], [trojan/ws]. Plain
+	   e.g. [vless|xhttp], [vless|reality], [trojan|ws]. Plain
 	   protocols without variants keep [type]. */
 	nodePrefix: function(res) {
 		const parts = [res.type];
@@ -22,7 +22,7 @@ return baseclass.extend({
 			parts.push('reality');
 		else if (res.transport && res.transport !== 'tcp')
 			parts.push(res.transport);
-		return '[' + parts.join('/') + ']';
+		return '[' + parts.join('|') + ']';
 	},
 
 	dns_strategy: {
