@@ -220,6 +220,49 @@ return view.extend({
 			});
 			return result;
 		};
+		/* Exit nodes of all enabled split rules, so their delays
+		 * are tested together with the main strategy nodes instead
+		 * of only when they happen to share the main group. */
+		const splitRuleNodeIds = () => {
+			if (uci.get('homeproxy', 'config', 'routing_mode') === 'custom')
+				return [];
+			const result = [];
+			uci.sections('homeproxy', 'routing_split_rule', (res) => {
+				if (res.enabled !== '1')
+					return;
+				const strategy = res.strategy || 'urltest';
+				let ids = [];
+				if (strategy === 'select')
+					ids = proxy_nodes[res.select_node] ? [res.select_node] : [];
+				else if (strategy === 'urltest' || strategy === 'fallback')
+					ids = expandEntries(Array.isArray(res.nodes) ? res.nodes :
+						(res.nodes ? [res.nodes] : []));
+				ids.forEach((id) => {
+					if (!result.includes(id))
+						result.push(id);
+				});
+			});
+			return result;
+		};
+		/* Test nodes that have no cached delay yet (e.g. a split
+		 * rule group outside the main strategy, or a modal opened
+		 * before the next interval), once, without overlapping an
+		 * in-flight test. Results land in the shared cache. */
+		const ensureDelayResults = (ids) => {
+			rehydrateOutboundDelayState();
+			const missing = (ids || []).filter((id) =>
+				proxy_nodes[id] && outboundDelayState.results[id] == null);
+			if (!missing.length || outboundDelayState.inFlight ||
+			    runningServiceState !== true)
+				return;
+			outboundDelayState.inFlight = true;
+			callNodeDelay(missing.join(',')).then((res) => {
+				missing.forEach((tag) => outboundDelayState.results[tag] =
+					Number.isInteger(res?.results?.[tag]?.delay) ? res.results[tag].delay : -1);
+				saveOutboundDelayResults();
+				repaintAllRunningLists();
+			}).catch(() => {}).finally(() => outboundDelayState.inFlight = false);
+		};
 		const savedStrategy = () => {
 			const raw = uci.get('homeproxy', 'config', 'main_node');
 			if (['urltest', 'fallback', 'select'].includes(raw))
@@ -307,11 +350,15 @@ return view.extend({
 					}).catch(() => {});
 					const now = Date.now();
 					const interval = Math.max(10, parseInt(uci.get('homeproxy', 'config', 'main_urltest_interval') || '300', 10)) * 1000;
-					if (outboundDelayState.inFlight || now - outboundDelayState.lastTest < interval)
-						return;
 					const tags = getTags();
-					if (!tags.length)
+					if (!tags.length || outboundDelayState.inFlight)
 						return;
+					if (now - outboundDelayState.lastTest < interval) {
+						/* Within the interval only fill gaps, e.g.
+						 * split-rule nodes added since the last test. */
+						ensureDelayResults(tags);
+						return;
+					}
 					outboundDelayState.inFlight = true;
 					outboundDelayState.lastTest = now;
 					try { sessionStorage.setItem('homeproxy-delay-last', String(now)); } catch (e) {}
@@ -771,10 +818,16 @@ return view.extend({
 			/* Poll/test the saved config, not unsaved switches: rows
 			 * paint cached delays and the current marker stays on
 			 * the actually running node until Save & Apply. */
-			pollRunningDelays(() => savedStrategy() === 'select' ?
-				(savedSelectNodeId() ? [savedSelectNodeId()] : []) :
-				expandEntries(uci.get('homeproxy', 'config', 'main_urltest_nodes') || []),
-				update, 'running');
+			pollRunningDelays(() => {
+				const main = savedStrategy() === 'select' ?
+					(savedSelectNodeId() ? [savedSelectNodeId()] : []) :
+					expandEntries(uci.get('homeproxy', 'config', 'main_urltest_nodes') || []);
+				splitRuleNodeIds().forEach((id) => {
+					if (!main.includes(id))
+						main.push(id);
+				});
+				return main;
+			}, update, 'running');
 			update();
 			return box;
 		};
@@ -2172,7 +2225,23 @@ return view.extend({
 		so.validate = L.bind(hp.validateUniqueValue, this, data[0], 'routing_split_rule', 'label');
 
 		so = ss.option(form.DummyValue, '_split_status', _('Strategy · Exit'));
+		/* GridSection only calls renderWidget for editable columns;
+		 * without this the cell falls back to the empty cfgvalue
+		 * and shows "None". */
+		so.editable = true;
 		so.modalonly = false;
+		so.cfgvalue = function(section_id) {
+			const res = uci.get(data[0], section_id) || {};
+			if (res.enabled !== '1')
+				return _('NOT RUNNING');
+			const strategy = res.strategy || 'urltest';
+			if (strategy === 'direct' || strategy === 'reject')
+				return splitStrategyLabels[strategy];
+			const nodeId = strategy === 'select' ? res.select_node :
+				splitCurrents['split-' + section_id + '-out'];
+			return '%s · %s'.format(splitStrategyLabels[strategy] || strategy,
+				(nodeId && proxy_nodes[nodeId]) || '—');
+		};
 		so.renderWidget = function(section_id) {
 			const el = E('span', {
 				'class': 'homeproxy-split-status',
@@ -2509,6 +2578,9 @@ return view.extend({
 			};
 			splitSelection.repaint = update;
 			runningListRepainters['split-modal'] = update;
+			/* Fill missing delays for this rule's nodes at once
+			 * instead of showing Not tested until the next poll. */
+			ensureDelayResults(runningIds());
 			splitStrategyOption.onchange = () => window.setTimeout(update, 0);
 			splitSelectOption.onchange = () => window.setTimeout(update, 0);
 			update();
