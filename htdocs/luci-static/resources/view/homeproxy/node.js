@@ -1732,7 +1732,12 @@ return view.extend({
 				'disabled': true,
 				'click': ui.createHandlerFn(this, (ev) => {
 					const label = nameEl.value.trim();
-					if (!label || addBtn.disabled)
+					let duplicate = false;
+					uci.sections(data[0], 'node_group', (res) => {
+						if ((res.label || res['.name']) === label)
+							duplicate = true;
+					});
+					if (!label || duplicate)
 						return;
 					let sid;
 					do {
@@ -1741,7 +1746,7 @@ return view.extend({
 					section.map.data.add(data[0], 'node_group', sid);
 					uci.set(data[0], sid, 'label', label);
 					section.map.addedSection = sid;
-					return section.renderMoreOptionsModal(sid, ev);
+					return section.renderMoreOptionsModal(sid);
 				})
 			}, [ _('Add') ]);
 			const checkName = () => {
@@ -1754,11 +1759,19 @@ return view.extend({
 				addBtn.disabled = (!label || duplicate) ? true : null;
 				nameEl.title = duplicate ? _('Expecting: %s').format(_('unique value')) : '';
 			};
+			/* 'input'/'compositionend', not just 'keyup': selecting a
+			 * Chinese IME candidate or pasting fires no keyup with the
+			 * final value, which left the button disabled forever. */
+			nameEl.addEventListener('input', checkName);
+			nameEl.addEventListener('compositionend', checkName);
 			nameEl.addEventListener('keyup', checkName);
 			nameEl.addEventListener('blur', checkName);
 			nameEl.addEventListener('keydown', (ev) => {
-				if (ev.key === 'Enter' && !addBtn.disabled)
-					addBtn.click();
+				if (ev.key === 'Enter') {
+					checkName();
+					if (!addBtn.disabled)
+						addBtn.click();
+				}
 			});
 			return E('div', { 'class': 'cbi-section-create' }, [
 				E('div', {}, nameEl), addBtn
