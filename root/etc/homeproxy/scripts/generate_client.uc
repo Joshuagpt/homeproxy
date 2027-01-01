@@ -60,10 +60,11 @@ function getWebsocketEarlyData(node) {
 }
 
 /* XHTTP helpers start */
-/* sing-box-extended only accepts these modes; Xray's "auto" and any
- * unknown value fall back to stream-up. */
+/* sing-box-extended accepts Xray's "auto" as well (verified with
+ * sing-box check on the pinned kernel); unknown or missing values
+ * fall back to auto, Xray's default. */
 function normalizeXhttpMode(mode) {
-	return (mode in ['packet-up', 'stream-up', 'stream-one']) ? mode : 'stream-up';
+	return (mode in ['auto', 'packet-up', 'stream-up', 'stream-one']) ? mode : 'auto';
 }
 
 function xhttpStr(value) {
