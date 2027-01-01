@@ -153,18 +153,174 @@ return view.extend({
 
 		s.tab('routing', _('Routing Settings'));
 
-		o = s.taboption('routing', form.ListValue, 'main_node', _('Main node'));
-		o.value('urltest', _('Automatic Test (URLTest)'));
+		/* Node groups, in node-group tab order. A group entry in the
+		 * URLTest/Fallback list is encoded "group:<section>"; the colon
+		 * cannot appear in a node section name. */
+		let node_groups = [];
+		uci.sections(data[0], 'node_group', (res) => {
+			const nodes = (Array.isArray(res.nodes) ? res.nodes :
+				(res.nodes ? [res.nodes] : []))
+				.filter((id) => proxy_nodes[id]);
+			node_groups.push({
+				id: res['.name'],
+				label: res.label || res['.name'],
+				nodes: nodes
+			});
+		});
+		const expandEntries = (entries) => {
+			const result = [];
+			(entries || []).forEach((entry) => {
+				if (typeof entry === 'string' && entry.startsWith('group:')) {
+					const group = node_groups.find((g) => g.id === entry.slice(6));
+					(group?.nodes || []).forEach((id) => {
+						if (!result.includes(id))
+							result.push(id);
+					});
+				} else if (proxy_nodes[entry] && !result.includes(entry)) {
+					result.push(entry);
+				}
+			});
+			return result;
+		};
+		const savedStrategy = () => {
+			const raw = uci.get('homeproxy', 'config', 'main_node');
+			if (['urltest', 'fallback', 'select'].includes(raw))
+				return raw;
+			return proxy_nodes[raw] ? 'select' : null;
+		};
+		/* Shared reuse-connection delay polling for the running list
+		 * (URLTest/Fallback list and the single Select node). */
+		const pollRunningDelays = (getTags, updateLabels) => {
+			poll.add(() => {
+				const strategy = savedStrategy();
+				return getServiceStatus().then((isRunning) => {
+					if (!isRunning || !strategy) {
+						/* Service stopped: stale delays/current marker
+						 * would imply nodes are currently usable. */
+						outboundDelayState.current = null;
+						outboundDelayState.lastTest = 0;
+						for (let k in outboundDelayState.results)
+							delete outboundDelayState.results[k];
+						saveOutboundDelayResults();
+						try {
+							sessionStorage.removeItem('homeproxy-delay-current');
+							sessionStorage.removeItem('homeproxy-delay-last');
+						} catch (e) {}
+						updateLabels();
+						return;
+					}
+					if (strategy === 'select') {
+						/* main-out is the selected node itself. */
+						outboundDelayState.current = getTags()[0] || null;
+						updateLabels();
+					} else {
+						callMainOutbound().then((res) => {
+							outboundDelayState.current = res?.now || null;
+							try { sessionStorage.setItem('homeproxy-delay-current', outboundDelayState.current || ''); } catch (e) {}
+							updateLabels();
+						}).catch(() => {});
+					}
+					const now = Date.now();
+					const interval = Math.max(10, parseInt(uci.get('homeproxy', 'config', 'main_urltest_interval') || '300', 10)) * 1000;
+					if (outboundDelayState.inFlight || now - outboundDelayState.lastTest < interval)
+						return;
+					const tags = getTags();
+					if (!tags.length)
+						return;
+					outboundDelayState.inFlight = true;
+					outboundDelayState.lastTest = now;
+					try { sessionStorage.setItem('homeproxy-delay-last', String(now)); } catch (e) {}
+					return callNodeDelay(tags.join(',')).then((res) => {
+						tags.forEach((tag) => outboundDelayState.results[tag] =
+							Number.isInteger(res?.results?.[tag]?.delay) ? res.results[tag].delay : -1);
+						saveOutboundDelayResults();
+						updateLabels();
+					}).catch(() => {}).finally(() => outboundDelayState.inFlight = false);
+				});
+			});
+		};
+		const styleDelayRow = (row, label, badge, nodeId) => {
+			row.title = label.textContent;
+			label.style.flex = '1 1 auto';
+			label.style.minWidth = '0';
+			label.style.overflow = 'hidden';
+			label.style.textOverflow = 'ellipsis';
+			label.style.whiteSpace = 'nowrap';
+			row.style.display = 'flex';
+			row.style.alignItems = 'center';
+			row.style.width = '100%';
+			row.style.maxWidth = '100%';
+			row.style.boxSizing = 'border-box';
+			badge.style.flex = '0 0 5.5em';
+			badge.style.textAlign = 'right';
+			badge.style.marginRight = '1.8em';
+			badge.style.fontVariantNumeric = 'tabular-nums';
+			const result = outboundDelayState.results[nodeId];
+			const isCurrent = outboundDelayState.current === nodeId;
+			badge.textContent = (result == null ? _('Not tested') :
+				(result < 0 ? _('Timeout') : result + ' ms')) + (isCurrent ? ' ●' : '');
+			badge.title = isCurrent ? _('Currently in use') : '';
+			badge.style.color = result == null ? 'inherit' :
+				(result < 0 ? 'var(--error-color, #d9534f)' :
+				(result > 500 ? 'var(--warning-color, #e67e22)' : 'var(--success-color, #2e8b57)'));
+			label.style.fontWeight = isCurrent ? 'bold' : '';
+			row.style.background = isCurrent ? 'var(--background-color-medium, rgba(46,139,87,0.12))' : '';
+		};
+
+		o = s.taboption('routing', form.ListValue, 'main_node', _('Main node · Strategy'));
+		o.value('urltest', _('URLTest'));
 		if (features.version?.includes('-extended-'))
 			o.value('fallback', _('Fallback'));
-		for (let i in proxy_nodes)
-			o.value(i, proxy_nodes[i]);
+		o.value('select', _('Node selection (Select)'));
 		o.default = 'urltest';
 		o.depends({'routing_mode': 'custom', '!reverse': true});
 		o.rmempty = false;
+		o.load = function(section_id) {
+			const raw = uci.get('homeproxy', section_id, 'main_node');
+			if (['urltest', 'fallback', 'select'].includes(raw))
+				return raw;
+			/* Legacy: main_node held a node section; nil/empty was
+			 * the old disabled state, kept by the Enable switch. */
+			return proxy_nodes[raw] ? 'select' : 'urltest';
+		};
+
+		o = s.taboption('routing', form.ListValue, 'main_select_node', _('Selected node'));
+		for (let i in proxy_nodes)
+			o.value(i, proxy_nodes[i]);
+		o.depends('main_node', 'select');
+		o.rmempty = false;
+		o.load = function(section_id) {
+			const stored = uci.get('homeproxy', section_id, 'main_select_node');
+			if (proxy_nodes[stored])
+				return stored;
+			const raw = uci.get('homeproxy', section_id, 'main_node');
+			return proxy_nodes[raw] ? raw : Object.keys(proxy_nodes)[0];
+		};
+
+		o = s.taboption('routing', form.DummyValue, '_select_running', _('Running list'));
+		o.depends('main_node', 'select');
+		o.renderWidget = function(section_id) {
+			const nodeId = () => {
+				const stored = uci.get('homeproxy', section_id, 'main_select_node');
+				if (proxy_nodes[stored])
+					return stored;
+				const raw = uci.get('homeproxy', section_id, 'main_node');
+				return proxy_nodes[raw] ? raw : null;
+			};
+			const label = E('span', {}, proxy_nodes[nodeId()] || _('No node selected'));
+			const badge = E('span', { 'class': 'homeproxy-node-delay' }, _('Not tested'));
+			const row = E('div', { 'class': 'item' }, [ label, badge ]);
+			const update = () => styleDelayRow(row, label, badge, nodeId());
+			pollRunningDelays(() => nodeId() ? [nodeId()] : [], update);
+			update();
+			return row;
+		};
 
 		o = s.taboption('routing', hp.CBIStaticList, 'main_urltest_nodes', _('Node list'),
-			_('Ordered list of nodes used by URLTest or Fallback. Drag to reorder; Fallback prefers the topmost node. Takes effect after Save & Apply.'));
+			_('Pick one node group, or individual nodes (mutually exclusive). Drag to reorder; Fallback prefers the topmost node. Takes effect after Save & Apply.'));
+		node_groups.forEach((group) => {
+			o.value('group:' + group.id, _('Node group · %s').format(group.label));
+		});
 		for (let i in proxy_nodes)
 			o.value(i, proxy_nodes[i]);
 		o.depends('main_node', 'urltest');
@@ -172,87 +328,89 @@ return view.extend({
 		o.rmempty = false;
 		o.renderWidget = function(section_id, option_index, cfgvalue) {
 			const widget = hp.CBIStaticList.prototype.renderWidget.apply(this, arguments);
-			const updateDelayLabels = (results) => {
+			const entries = () => Array.from(
+				widget.querySelectorAll('.item input[type="hidden"]')).map((input) => input.value);
+			let prevEntries = entries();
+			let enforcing = false;
+			const rebuildExpanded = () => {
+				widget.querySelectorAll('.homeproxy-group-expanded').forEach((el) => el.remove());
+				widget.querySelectorAll('.item').forEach((item) => {
+					const input = item.querySelector('input[type="hidden"]');
+					if (!input?.value.startsWith('group:'))
+						return;
+					const group = node_groups.find((g) => g.id === input.value.slice(6));
+					const box = E('div', { 'class': 'homeproxy-group-expanded' });
+					box.style.margin = '0.2em 0 0.2em 1em';
+					(group?.nodes || []).forEach((id) => {
+						const label = E('span', {}, proxy_nodes[id]);
+						const badge = E('span', { 'class': 'homeproxy-node-delay' }, _('Not tested'));
+						const row = E('div', {
+							'class': 'homeproxy-expanded-node',
+							'data-node': id
+						}, [ label, badge ]);
+						box.appendChild(row);
+					});
+					if (!group?.nodes.length)
+						box.appendChild(E('div', {}, _('No nodes in this group.')));
+					item.after(box);
+				});
+			};
+			const updateDelayLabels = () => {
+				rebuildExpanded();
 				widget.querySelectorAll('.item').forEach((item) => {
 					const input = item.querySelector('input[type="hidden"]');
 					const label = item.querySelector('span');
 					if (!input || !label)
 						return;
-					item.title = label.textContent;
-					label.style.flex = '1 1 auto';
-					label.style.minWidth = '0';
-					label.style.overflow = 'hidden';
-					label.style.textOverflow = 'ellipsis';
-					label.style.whiteSpace = 'nowrap';
-					item.style.display = 'flex';
-					item.style.alignItems = 'center';
-					item.style.width = '100%';
-					item.style.maxWidth = '100%';
-					item.style.boxSizing = 'border-box';
 					let badge = item.querySelector('.homeproxy-node-delay');
 					if (!badge) {
 						badge = E('span', { 'class': 'homeproxy-node-delay' }, _('Not tested'));
-						badge.style.flex = '0 0 5.5em';
-						badge.style.textAlign = 'right';
-						badge.style.marginRight = '1.8em';
-						badge.style.fontVariantNumeric = 'tabular-nums';
 						item.insertBefore(badge, input);
 					}
-					const result = results?.[input.value];
-					const isCurrent = outboundDelayState.current === input.value;
-					badge.textContent = (result == null ? _('Not tested') : (result < 0 ? _('Timeout') : result + ' ms')) +
-						(isCurrent ? ' ●' : '');
-					badge.title = isCurrent ? _('Currently in use') : '';
-					badge.style.color = result == null ? 'inherit' : (result < 0 ? 'var(--error-color, #d9534f)' : (result > 500 ? 'var(--warning-color, #e67e22)' : 'var(--success-color, #2e8b57)'));
-					label.style.fontWeight = isCurrent ? 'bold' : '';
-					item.style.background = isCurrent ? 'var(--background-color-medium, rgba(46,139,87,0.12))' : '';
+					if (input.value.startsWith('group:')) {
+						const group = node_groups.find((g) => g.id === input.value.slice(6));
+						styleDelayRow(item, label, badge, null);
+						badge.textContent = _('%d nodes').format(group?.nodes.length || 0);
+						badge.style.color = 'inherit';
+					} else {
+						styleDelayRow(item, label, badge, input.value);
+					}
+				});
+				widget.querySelectorAll('.homeproxy-expanded-node').forEach((row) => {
+					styleDelayRow(row, row.querySelector('span'),
+						row.querySelector('.homeproxy-node-delay'),
+						row.getAttribute('data-node'));
 				});
 			};
-			const delayResults = outboundDelayState.results;
-			poll.add(() => {
-				const strategy = uci.get('homeproxy', 'config', 'main_node');
-				const running = getServiceStatus();
-				return Promise.resolve(running).then((isRunning) => {
-					if (!isRunning || !['urltest', 'fallback'].includes(strategy)) {
-						/* Service stopped: stale delays/current marker would
-						   imply nodes are currently usable. Clear them;
-						   retest happens automatically after restart. */
-						outboundDelayState.current = null;
-						outboundDelayState.lastTest = 0;
-						for (let k in delayResults)
-							delete delayResults[k];
-						saveOutboundDelayResults();
-						try {
-							sessionStorage.removeItem('homeproxy-delay-current');
-							sessionStorage.removeItem('homeproxy-delay-last');
-						} catch (e) {}
-						updateDelayLabels(delayResults);
-						return;
+			pollRunningDelays(() => expandEntries(entries()), updateDelayLabels);
+			widget.addEventListener('cbi-dynlist-change', () => {
+				if (!enforcing) {
+					/* Mutual exclusion: a group replaces nodes and
+					 * other groups; a node replaces the group. */
+					const current = entries();
+					const added = current.filter((v) => !prevEntries.includes(v));
+					let keep = null;
+					if (added.some((v) => v.startsWith('group:')))
+						keep = added.find((v) => v.startsWith('group:'));
+					else if (added.length && current.some((v) => v.startsWith('group:')))
+						keep = added;
+					if (keep !== null) {
+						enforcing = true;
+						widget.querySelectorAll('.item').forEach((item) => {
+							const value = item.querySelector('input[type="hidden"]')?.value;
+							const keepItem = Array.isArray(keep) ?
+								!value?.startsWith('group:') : value === keep;
+							if (!keepItem)
+								item.remove();
+						});
+						widget.dispatchEvent(new Event('cbi-dynlist-change', { bubbles: true }));
+						enforcing = false;
 					}
-					callMainOutbound().then((res) => {
-						outboundDelayState.current = res?.now || null;
-						try { sessionStorage.setItem('homeproxy-delay-current', outboundDelayState.current || ''); } catch (e) {}
-						updateDelayLabels(delayResults);
-					}).catch(() => {});
-					const now = Date.now();
-					const interval = Math.max(10, parseInt(uci.get('homeproxy', 'config', 'main_urltest_interval') || '300', 10)) * 1000;
-					if (outboundDelayState.inFlight || now - outboundDelayState.lastTest < interval)
-						return;
-					const tags = Array.from(widget.querySelectorAll('.item input[type="hidden"]')).map((input) => input.value);
-					if (!tags.length)
-						return;
-					outboundDelayState.inFlight = true;
-					outboundDelayState.lastTest = now;
-						try { sessionStorage.setItem('homeproxy-delay-last', String(now)); } catch (e) {}
-					return callNodeDelay(tags.join(',')).then((res) => {
-						tags.forEach((tag) => delayResults[tag] = Number.isInteger(res?.results?.[tag]?.delay) ? res.results[tag].delay : -1);
-						saveOutboundDelayResults();
-						updateDelayLabels(delayResults);
-					}).catch(() => {}).finally(() => outboundDelayState.inFlight = false);
-				});
+					prevEntries = entries();
+				}
+				updateDelayLabels();
 			});
-			widget.addEventListener('cbi-dynlist-change', () => updateDelayLabels(delayResults));
-			updateDelayLabels(delayResults);
+			updateDelayLabels();
 			return widget;
 		};
 
