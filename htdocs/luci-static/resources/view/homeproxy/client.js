@@ -82,7 +82,8 @@ function rehydrateOutboundDelayState() {
 	try {
 		const last = +sessionStorage.getItem('homeproxy-delay-last') || 0;
 		const stored = JSON.parse(sessionStorage.getItem('homeproxy-delay-results') || '{}');
-		if (last > outboundDelayState.lastTest) {
+		const newer = last > outboundDelayState.lastTest;
+		if (newer) {
 			outboundDelayState.results = stored;
 			outboundDelayState.lastTest = last;
 		} else {
@@ -90,8 +91,9 @@ function rehydrateOutboundDelayState() {
 				if (!(k in outboundDelayState.results))
 					outboundDelayState.results[k] = stored[k];
 		}
-		if (!outboundDelayState.current)
-			outboundDelayState.current = sessionStorage.getItem('homeproxy-delay-current') || null;
+		const storedCurrent = sessionStorage.getItem('homeproxy-delay-current') || null;
+		if (newer || !outboundDelayState.current)
+			outboundDelayState.current = storedCurrent;
 	} catch (e) {}
 }
 
@@ -223,9 +225,26 @@ return view.extend({
 				return raw;
 			return proxy_nodes[raw] ? 'select' : null;
 		};
+		/* Latest repaint callback per running-list kind, so switching
+		 * strategy repaints the newly shown list from cache at once
+		 * instead of leaving badges from before the switch. */
+		const runningListRepainters = {};
+		const repaintAllRunningLists = () => {
+			Object.values(runningListRepainters).forEach((fn) => {
+				try { fn(); } catch (e) {}
+			});
+		};
+		const savedSelectNodeId = () => {
+			const stored = uci.get('homeproxy', 'config', 'main_select_node');
+			if (proxy_nodes[stored])
+				return stored;
+			const raw = uci.get('homeproxy', 'config', 'main_node');
+			return proxy_nodes[raw] ? raw : null;
+		};
 		/* Shared reuse-connection delay polling for the running list
 		 * (URLTest/Fallback list and the single Select node). */
 		const pollRunningDelays = (getTags, updateLabels, kind) => {
+			runningListRepainters[kind] = updateLabels;
 			const token = ++runningDelayPollSeq;
 			runningDelayPollTokens[kind] = token;
 			const tick = () => {
@@ -235,12 +254,18 @@ return view.extend({
 				/* Only the widget matching the saved strategy polls;
 				 * the hidden Select/list widget must not test its own
 				 * nodes or consume the shared test interval. */
-				if ((strategy === 'select') !== (kind === 'select'))
+				if ((strategy === 'select') !== (kind === 'select')) {
+					/* Hidden by an unsaved strategy switch: repaint
+					 * from cache so showing it again never displays
+					 * badges/current marker from before the switch,
+					 * but do not test or clear state here. */
+					repaintAllRunningLists();
 					return;
+				}
 				return getServiceStatus().then((isRunning) => {
 					if (isRunning === null) {
 						/* RPC failed: keep and repaint cached state. */
-						updateLabels();
+						repaintAllRunningLists();
 						return;
 					}
 					if (!isRunning || !strategy) {
@@ -255,19 +280,19 @@ return view.extend({
 							sessionStorage.removeItem('homeproxy-delay-current');
 							sessionStorage.removeItem('homeproxy-delay-last');
 						} catch (e) {}
-						updateLabels();
+						repaintAllRunningLists();
 						return;
 					}
 					if (strategy === 'select') {
 						/* main-out is the selected node itself. */
 						outboundDelayState.current = getTags()[0] || null;
 						try { sessionStorage.setItem('homeproxy-delay-current', outboundDelayState.current || ''); } catch (e) {}
-						updateLabels();
+						repaintAllRunningLists();
 					} else {
 						callMainOutbound().then((res) => {
 							outboundDelayState.current = res?.now || null;
 							try { sessionStorage.setItem('homeproxy-delay-current', outboundDelayState.current || ''); } catch (e) {}
-							updateLabels();
+							repaintAllRunningLists();
 						}).catch(() => {});
 					}
 					const now = Date.now();
@@ -284,7 +309,7 @@ return view.extend({
 						tags.forEach((tag) => outboundDelayState.results[tag] =
 							Number.isInteger(res?.results?.[tag]?.delay) ? res.results[tag].delay : -1);
 						saveOutboundDelayResults();
-						updateLabels();
+						repaintAllRunningLists();
 					}).catch(() => {}).finally(() => outboundDelayState.inFlight = false);
 				});
 			};
@@ -312,7 +337,7 @@ return view.extend({
 			badge.style.marginRight = '1.8em';
 			badge.style.fontVariantNumeric = 'tabular-nums';
 			const result = outboundDelayState.results[nodeId];
-			const isCurrent = outboundDelayState.current === nodeId;
+			const isCurrent = !!nodeId && outboundDelayState.current === nodeId;
 			badge.textContent = (result == null ? _('Not tested') :
 				(result < 0 ? _('Timeout') : result + ' ms')) + (isCurrent ? ' ●' : '');
 			badge.title = isCurrent ? _('Currently in use') : '';
@@ -331,6 +356,9 @@ return view.extend({
 		o.default = 'urltest';
 		o.depends({'routing_mode': 'custom', '!reverse': true});
 		o.rmempty = false;
+		o.onchange = function() {
+			window.setTimeout(repaintAllRunningLists, 0);
+		};
 		o.load = function(section_id) {
 			const raw = uci.get('homeproxy', section_id, 'main_node');
 			if (['urltest', 'fallback', 'select'].includes(raw))
@@ -390,7 +418,10 @@ return view.extend({
 				badge.style.flex = '0 0 auto';
 				badge.style.marginRight = '0';
 			};
-			pollRunningDelays(() => nodeId() ? [nodeId()] : [], update, 'select');
+			/* Poll/test the saved Select node, not an unsaved dropdown
+			 * choice: the current marker must stay on the node that
+			 * is actually running until Save & Apply. */
+			pollRunningDelays(() => savedSelectNodeId() ? [savedSelectNodeId()] : [], update, 'select');
 			/* Reflect dropdown changes immediately, not only on poll. */
 			window.setTimeout(() => {
 				const selectEl = document.getElementById(
@@ -441,6 +472,8 @@ return view.extend({
 				uci.set('homeproxy', group.id, 'nodes', order);
 			};
 			const rebuildExpanded = () => {
+				if (draggingRow && !draggingRow.isConnected)
+					draggingRow = null;
 				if (draggingRow)
 					return;
 				widget.querySelectorAll('.homeproxy-group-expanded').forEach((el) => el.remove());
@@ -514,6 +547,12 @@ return view.extend({
 							}
 							ev.preventDefault();
 						}, { passive: false });
+						row.addEventListener('touchcancel', () => {
+							row.classList.remove('dragging');
+							if (draggingRow === row)
+								draggingRow = null;
+							updateDelayLabels();
+						});
 						row.addEventListener('touchend', () => {
 							if (draggingRow !== row)
 								return;
@@ -559,7 +598,11 @@ return view.extend({
 						row.getAttribute('data-node'));
 				});
 			};
-			pollRunningDelays(() => expandEntries(entries()), updateDelayLabels, 'list');
+			/* Poll/test the saved list, not unsaved group/node switches:
+			 * unsaved rows paint cached delays (or Not tested) and the
+			 * current marker stays on the actually running node. */
+			pollRunningDelays(() => expandEntries(uci.get('homeproxy', 'config', 'main_urltest_nodes') || []),
+				updateDelayLabels, 'list');
 			widget.addEventListener('cbi-dynlist-change', () => {
 				if (!enforcing) {
 					/* Mutual exclusion: a group replaces nodes and
