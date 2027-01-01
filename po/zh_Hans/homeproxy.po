@@ -3146,3 +3146,30 @@ msgstr "启用客户端服务。禁用时保留已选择的主节点。"
 
 msgid "Currently in use"
 msgstr "当前使用中"
+
+msgid "Node groups"
+msgstr "节点分组"
+
+msgid "Node group"
+msgstr "节点分组"
+
+msgid "Add a node group"
+msgstr "添加节点分组"
+
+msgid "Test delay"
+msgstr "测试延迟"
+
+msgid "No nodes"
+msgstr "无节点"
+
+msgid "No nodes in this group."
+msgstr "该分组暂无节点。"
+
+msgid "1 node"
+msgstr "1 个节点"
+
+msgid "%d nodes"
+msgstr "%d 个节点"
+
+msgid "Select nodes in this group. Drag to reorder. A node may belong to multiple groups."
+msgstr "选择该分组的节点，可拖动排序；同一节点可加入多个分组。"

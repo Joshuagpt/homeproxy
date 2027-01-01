@@ -62,7 +62,7 @@ function updateNodeDelayLabel(section_id) {
  * the router; works whether or not the client service is running and
  * whether or not the nodes are part of the running config. Nodes must
  * be saved first, the backend reads them from UCI. */
-function testNodeDelays(section_ids, trigger_btn) {
+function testNodeDelays(section_ids, trigger_btn, reset_text) {
 	if (nodeDelayState.testing || !section_ids.length)
 		return Promise.resolve();
 
@@ -89,7 +89,7 @@ function testNodeDelays(section_ids, trigger_btn) {
 		nodeDelayState.testing = false;
 		if (trigger_btn) {
 			trigger_btn.disabled = false;
-			setButtonText(trigger_btn, _('Test all nodes'));
+			setButtonText(trigger_btn, reset_text || _('Test all nodes'));
 		}
 		section_ids.forEach((section_id) => updateNodeDelayLabel(section_id));
 	});
@@ -104,6 +104,55 @@ function addTestAllButton(s, tab, collect) {
 		return testNodeDelays(collect(), ev.target);
 	};
 	return o;
+}
+
+/* Node ids stored in a node_group section, with references to
+ * deleted nodes filtered out so stale entries never break the page
+ * or a delay test. */
+function groupNodeIds(data, section_id) {
+	let nodes = uci.get(data[0], section_id, 'nodes') || [];
+	if (!Array.isArray(nodes))
+		nodes = [nodes];
+	return nodes.filter((id) => uci.get(data[0], id)?.['.type'] === 'node');
+}
+
+/* Show the last delay result next to each node in a group's edit
+ * list, using the same colours and live updates as the node page. */
+function decorateGroupNodeList(widget) {
+	widget.querySelectorAll('.item').forEach((item) => {
+		const input = item.querySelector('input[type="hidden"]');
+		const label = item.querySelector('span');
+		if (!input || !label)
+			return;
+		item.style.display = 'flex';
+		item.style.alignItems = 'center';
+		item.style.width = '100%';
+		item.style.maxWidth = '100%';
+		item.style.boxSizing = 'border-box';
+		label.style.flex = '1 1 auto';
+		label.style.minWidth = '0';
+		label.style.overflow = 'hidden';
+		label.style.textOverflow = 'ellipsis';
+		label.style.whiteSpace = 'nowrap';
+		let badge = item.querySelector('.homeproxy-node-delay');
+		if (!badge) {
+			badge = E('span', {
+				'class': 'homeproxy-node-delay',
+				'data-node-delay': input.value
+			}, formatNodeDelay(input.value));
+			badge.style.flex = '0 0 5.5em';
+			badge.style.textAlign = 'right';
+			badge.style.marginRight = '1.8em';
+			badge.style.fontVariantNumeric = 'tabular-nums';
+			const result = nodeDelayState.results[input.value];
+			if (result != null) {
+				badge.title = result.error || '';
+				badge.style.color = result.delay < 0 ? 'var(--error-color, #d9534f)' :
+					(result.delay > 500 ? 'var(--warning-color, #e67e22)' : 'var(--success-color, #2e8b57)');
+			}
+			item.insertBefore(badge, input);
+		}
+	});
 }
 
 function allowInsecureConfirm(ev, _section_id, value) {
@@ -1623,6 +1672,67 @@ return view.extend({
 		}
 		/* Import subscription links end */
 		/* User nodes end */
+
+		/* Node groups start */
+		s.tab('node_group', _('Node groups'));
+		o = s.taboption('node_group', form.SectionValue, '_node_group', form.GridSection, 'node_group');
+		ss = o.subsection;
+		ss.addremove = true;
+		ss.sortable = true;
+		ss.rowcolors = true;
+		ss.nodescriptions = true;
+		ss.modaltitle = L.bind(hp.loadModalTitle, this, _('Node group'), _('Add a node group'), data[0]);
+		ss.sectiontitle = L.bind(hp.loadDefaultLabel, this, data[0]);
+		ss.renderSectionAdd = function() {
+			return hp.renderSectionAdd(this);
+		};
+
+		so = ss.option(form.Value, 'label', _('Label'));
+		so.load = L.bind(hp.loadDefaultLabel, this, data[0]);
+		so.validate = L.bind(hp.validateUniqueValue, this, data[0], 'node_group', 'label');
+		so.modalonly = true;
+
+		so = ss.option(hp.CBIStaticList, 'nodes', _('Nodes'),
+			_('Select nodes in this group. Drag to reorder. A node may belong to multiple groups.'));
+		uci.sections(data[0], 'node', (res) => {
+			so.value(res['.name'], String.format('%s %s', hp.nodePrefix(res),
+				res.label || ((res.address || '') + ':' + (res.port || ''))));
+		});
+		so.cfgvalue = function(section_id) {
+			return groupNodeIds(data, section_id);
+		};
+		so.textvalue = function(section_id) {
+			const count = groupNodeIds(data, section_id).length;
+			return count === 1 ? _('1 node') : _('%d nodes').format(count);
+		};
+		so.renderWidget = function(section_id, option_index, cfgvalue) {
+			const widget = hp.CBIStaticList.prototype.renderWidget.apply(this, arguments);
+			widget.addEventListener('cbi-dynlist-change', () => decorateGroupNodeList(widget));
+			decorateGroupNodeList(widget);
+			return widget;
+		};
+
+		so = ss.option(form.Button, '_test_group', _('Delay'));
+		so.editable = true;
+		so.modalonly = false;
+		so.inputstyle = 'apply';
+		so.inputtitle = function(section_id) {
+			if (!groupNodeIds(data, section_id).length) {
+				this.readonly = true;
+				return _('No nodes');
+			}
+			this.readonly = false;
+			return _('Test delay');
+		};
+		so.onclick = function(ev, section_id) {
+			const nodes = groupNodeIds(data, section_id);
+			if (!nodes.length) {
+				ui.addNotification(null, E('p', _('No nodes in this group.')));
+				return Promise.resolve();
+			}
+			return testNodeDelays(nodes, ev.target, _('Test delay'));
+		};
+		/* Node groups end */
 
 		/* Subscription nodes start */
 		for (const info of subinfo) {
