@@ -72,14 +72,47 @@ function saveOutboundDelayResults() {
 	catch (e) {}
 }
 
+/* The view module may outlive several tab switches while another
+ * render updated sessionStorage; merge it back before painting so
+ * returning to this tab restores the last running-list state at
+ * once instead of waiting for the next delay poll. A stopped
+ * service clears both copies, so this cannot resurrect stale
+ * delays after a stop. */
+function rehydrateOutboundDelayState() {
+	try {
+		const last = +sessionStorage.getItem('homeproxy-delay-last') || 0;
+		const stored = JSON.parse(sessionStorage.getItem('homeproxy-delay-results') || '{}');
+		if (last > outboundDelayState.lastTest) {
+			outboundDelayState.results = stored;
+			outboundDelayState.lastTest = last;
+		} else {
+			for (let k in stored)
+				if (!(k in outboundDelayState.results))
+					outboundDelayState.results[k] = stored[k];
+		}
+		if (!outboundDelayState.current)
+			outboundDelayState.current = sessionStorage.getItem('homeproxy-delay-current') || null;
+	} catch (e) {}
+}
+
+/* Only the newest poll registration per running-list kind may act;
+ * re-rendering a tab must not leave stale callbacks behind that
+ * test the wrong nodes or clear the restored state. */
+const runningDelayPollTokens = {};
+let runningDelayPollSeq = 0;
+
 function getServiceStatus() {
-	return L.resolveDefault(callServiceList('homeproxy'), {}).then((res) => {
-		let isRunning = false;
+	/* Resolve true/false for a definite answer; null when the RPC
+	 * itself failed, so a transient ubus error while switching
+	 * tabs is not mistaken for a stopped service and does not wipe
+	 * the cached running-list delays. */
+	return callServiceList('homeproxy').then((res) => {
 		try {
-			isRunning = res['homeproxy']['instances']['sing-box-c']['running'];
-		} catch (e) { }
-		return isRunning;
-	});
+			return !!res['homeproxy']['instances']['sing-box-c']['running'];
+		} catch (e) {
+			return false;
+		}
+	}).catch(() => null);
 }
 
 function renderStatus(isRunning, version) {
@@ -138,7 +171,9 @@ return view.extend({
 		s = m.section(form.TypedSection);
 		s.render = function () {
 			poll.add(function () {
-				return L.resolveDefault(getServiceStatus()).then((res) => {
+				return getServiceStatus().then((res) => {
+					if (res === null)
+						return;
 					let view = document.getElementById('service_status');
 					view.innerHTML = renderStatus(res, features.version);
 				});
@@ -190,10 +225,24 @@ return view.extend({
 		};
 		/* Shared reuse-connection delay polling for the running list
 		 * (URLTest/Fallback list and the single Select node). */
-		const pollRunningDelays = (getTags, updateLabels) => {
-			poll.add(() => {
+		const pollRunningDelays = (getTags, updateLabels, kind) => {
+			const token = ++runningDelayPollSeq;
+			runningDelayPollTokens[kind] = token;
+			const tick = () => {
+				if (runningDelayPollTokens[kind] !== token)
+					return;
 				const strategy = savedStrategy();
+				/* Only the widget matching the saved strategy polls;
+				 * the hidden Select/list widget must not test its own
+				 * nodes or consume the shared test interval. */
+				if ((strategy === 'select') !== (kind === 'select'))
+					return;
 				return getServiceStatus().then((isRunning) => {
+					if (isRunning === null) {
+						/* RPC failed: keep and repaint cached state. */
+						updateLabels();
+						return;
+					}
 					if (!isRunning || !strategy) {
 						/* Service stopped: stale delays/current marker
 						 * would imply nodes are currently usable. */
@@ -212,6 +261,7 @@ return view.extend({
 					if (strategy === 'select') {
 						/* main-out is the selected node itself. */
 						outboundDelayState.current = getTags()[0] || null;
+						try { sessionStorage.setItem('homeproxy-delay-current', outboundDelayState.current || ''); } catch (e) {}
 						updateLabels();
 					} else {
 						callMainOutbound().then((res) => {
@@ -237,7 +287,13 @@ return view.extend({
 						updateLabels();
 					}).catch(() => {}).finally(() => outboundDelayState.inFlight = false);
 				});
-			});
+			};
+			poll.add(tick);
+			/* Paint/refresh immediately on (re)render, e.g. when
+			 * returning from another tab, instead of waiting for
+			 * the next poll interval. Cached results show at once;
+			 * a retest only runs if the interval has elapsed. */
+			tick();
 		};
 		const styleDelayRow = (row, label, badge, nodeId) => {
 			row.title = label.textContent;
@@ -297,27 +353,58 @@ return view.extend({
 			return proxy_nodes[raw] ? raw : Object.keys(proxy_nodes)[0];
 		};
 
+		const selectNodeOption = o;
+
 		o = s.taboption('routing', form.DummyValue, '_select_running', _('Running list'));
 		o.depends('main_node', 'select');
 		o.renderWidget = function(section_id) {
 			const nodeId = () => {
+				/* Follow the dropdown, including unsaved changes;
+				 * main_select_node may not be in UCI yet when the
+				 * strategy was just switched to Select. */
+				let current = null;
+				try { current = selectNodeOption.formvalue(section_id); } catch (e) {}
+				if (proxy_nodes[current])
+					return current;
 				const stored = uci.get('homeproxy', section_id, 'main_select_node');
 				if (proxy_nodes[stored])
 					return stored;
 				const raw = uci.get('homeproxy', section_id, 'main_node');
-				return proxy_nodes[raw] ? raw : null;
+				return proxy_nodes[raw] ? raw : (Object.keys(proxy_nodes)[0] || null);
 			};
 			const label = E('span', {}, proxy_nodes[nodeId()] || _('No node selected'));
 			const badge = E('span', { 'class': 'homeproxy-node-delay' }, _('Not tested'));
 			const row = E('div', { 'class': 'item' }, [ label, badge ]);
-			const update = () => styleDelayRow(row, label, badge, nodeId());
-			pollRunningDelays(() => nodeId() ? [nodeId()] : [], update);
+			const update = () => {
+				rehydrateOutboundDelayState();
+				const id = nodeId();
+				label.textContent = proxy_nodes[id] || _('No node selected');
+				styleDelayRow(row, label, badge, id);
+				/* Keep the badge next to the node name instead of
+				 * stretching the row across the whole form width. */
+				row.style.display = 'inline-flex';
+				row.style.width = 'auto';
+				row.style.maxWidth = '100%';
+				row.style.gap = '0.5em';
+				label.style.flex = '0 1 auto';
+				badge.style.flex = '0 0 auto';
+				badge.style.marginRight = '0';
+			};
+			pollRunningDelays(() => nodeId() ? [nodeId()] : [], update, 'select');
+			/* Reflect dropdown changes immediately, not only on poll. */
+			window.setTimeout(() => {
+				const selectEl = document.getElementById(
+					'cbid.homeproxy.%s.main_select_node'.format(section_id));
+				selectEl?.addEventListener('change', update);
+				selectEl?.addEventListener('cbi-dropdown-change', update);
+				update();
+			}, 0);
 			update();
 			return row;
 		};
 
 		o = s.taboption('routing', hp.CBIStaticList, 'main_urltest_nodes', _('Node list'),
-			_('Pick one node group, or individual nodes (mutually exclusive). Drag to reorder; Fallback prefers the topmost node. Takes effect after Save & Apply.'));
+			_('Pick one node group, or individual nodes (mutually exclusive). Drag to reorder, including nodes in a group; Fallback prefers the topmost node. Takes effect after Save & Apply.'));
 		node_groups.forEach((group) => {
 			o.value('group:' + group.id, _('Node group · %s').format(group.label));
 		});
@@ -332,7 +419,30 @@ return view.extend({
 				widget.querySelectorAll('.item input[type="hidden"]')).map((input) => input.value);
 			let prevEntries = entries();
 			let enforcing = false;
+			let draggingRow = null;
+			/* LuCI marks chosen dropdown entries unselectable and only
+			 * clears that in its own removeItem(); our mutual-exclusion
+			 * removal bypasses it, so resync after every change or
+			 * removed groups stay dimmed and unselectable. */
+			const syncDropdown = () => {
+				const selected = entries();
+				widget.querySelectorAll('.add-item ul > li[data-value]').forEach((li) => {
+					if (selected.includes(li.getAttribute('data-value')))
+						li.setAttribute('unselectable', '');
+					else
+						li.removeAttribute('unselectable');
+				});
+			};
+			const syncGroupOrder = (group, box) => {
+				const order = Array.from(box.querySelectorAll('.homeproxy-expanded-node'))
+					.map((row) => row.getAttribute('data-node'));
+				group.nodes = order;
+				/* Staged in the UCI cache; written on Save & Apply. */
+				uci.set('homeproxy', group.id, 'nodes', order);
+			};
 			const rebuildExpanded = () => {
+				if (draggingRow)
+					return;
 				widget.querySelectorAll('.homeproxy-group-expanded').forEach((el) => el.remove());
 				widget.querySelectorAll('.item').forEach((item) => {
 					const input = item.querySelector('input[type="hidden"]');
@@ -342,12 +452,77 @@ return view.extend({
 					const box = E('div', { 'class': 'homeproxy-group-expanded' });
 					box.style.margin = '0.2em 0 0.2em 1em';
 					(group?.nodes || []).forEach((id) => {
-						const label = E('span', {}, proxy_nodes[id]);
+						const label = E('span', { 'class': 'homeproxy-expanded-label' }, proxy_nodes[id]);
 						const badge = E('span', { 'class': 'homeproxy-node-delay' }, _('Not tested'));
+						const handle = E('span', {
+							'class': 'homeproxy-drag-handle',
+							'title': _('Drag to reorder')
+						}, '≡');
+						handle.style.flex = '0 0 auto';
+						handle.style.cursor = 'grab';
+						handle.style.padding = '0 0.3em';
 						const row = E('div', {
 							'class': 'homeproxy-expanded-node',
-							'data-node': id
-						}, [ label, badge ]);
+							'data-node': id,
+							'draggable': true
+						}, [ handle, label, badge ]);
+						row.addEventListener('dragstart', (ev) => {
+							ev.stopPropagation();
+							draggingRow = row;
+							row.classList.add('dragging');
+							ev.dataTransfer?.setData('text/plain', id);
+							if (ev.dataTransfer)
+								ev.dataTransfer.effectAllowed = 'move';
+						});
+						row.addEventListener('dragend', (ev) => {
+							ev.stopPropagation();
+							row.classList.remove('dragging');
+							draggingRow = null;
+							if (group)
+								syncGroupOrder(group, box);
+							updateDelayLabels();
+						});
+						row.addEventListener('dragover', (ev) => {
+							if (!draggingRow || draggingRow === row ||
+							    draggingRow.parentNode !== box)
+								return;
+							ev.preventDefault();
+							ev.stopPropagation();
+							const rect = row.getBoundingClientRect();
+							const after = ev.clientY > rect.top + rect.height / 2;
+							box.insertBefore(draggingRow, after ? row.nextSibling : row);
+						});
+						row.addEventListener('drop', (ev) => { ev.preventDefault(); ev.stopPropagation(); });
+						/* Touch drag for narrow screens. */
+						row.addEventListener('touchstart', () => {
+							draggingRow = row;
+							row.classList.add('dragging');
+						}, { passive: true });
+						row.addEventListener('touchmove', (ev) => {
+							if (draggingRow !== row)
+								return;
+							const touch = ev.touches[0];
+							const target = Array.from(box.querySelectorAll('.homeproxy-expanded-node'))
+								.find((el) => {
+									const rect = el.getBoundingClientRect();
+									return touch.clientY > rect.top && touch.clientY < rect.bottom;
+								});
+							if (target && target !== row) {
+								const rect = target.getBoundingClientRect();
+								const after = touch.clientY > rect.top + rect.height / 2;
+								box.insertBefore(row, after ? target.nextSibling : target);
+							}
+							ev.preventDefault();
+						}, { passive: false });
+						row.addEventListener('touchend', () => {
+							if (draggingRow !== row)
+								return;
+							row.classList.remove('dragging');
+							draggingRow = null;
+							if (group)
+								syncGroupOrder(group, box);
+							updateDelayLabels();
+						});
 						box.appendChild(row);
 					});
 					if (!group?.nodes.length)
@@ -356,6 +531,8 @@ return view.extend({
 				});
 			};
 			const updateDelayLabels = () => {
+				rehydrateOutboundDelayState();
+				syncDropdown();
 				rebuildExpanded();
 				widget.querySelectorAll('.item').forEach((item) => {
 					const input = item.querySelector('input[type="hidden"]');
@@ -377,12 +554,12 @@ return view.extend({
 					}
 				});
 				widget.querySelectorAll('.homeproxy-expanded-node').forEach((row) => {
-					styleDelayRow(row, row.querySelector('span'),
+					styleDelayRow(row, row.querySelector('.homeproxy-expanded-label'),
 						row.querySelector('.homeproxy-node-delay'),
 						row.getAttribute('data-node'));
 				});
 			};
-			pollRunningDelays(() => expandEntries(entries()), updateDelayLabels);
+			pollRunningDelays(() => expandEntries(entries()), updateDelayLabels, 'list');
 			widget.addEventListener('cbi-dynlist-change', () => {
 				if (!enforcing) {
 					/* Mutual exclusion: a group replaces nodes and
