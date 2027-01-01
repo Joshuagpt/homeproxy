@@ -349,10 +349,10 @@ return view.extend({
 		};
 
 		o = s.taboption('routing', form.ListValue, 'main_node', _('Main node · Strategy'));
-		o.value('urltest', _('URLTest'));
+		o.value('urltest', _('Automatic test (URLTest)'));
 		if (features.version?.includes('-extended-'))
-			o.value('fallback', _('Fallback'));
-		o.value('select', _('Node selection (Select)'));
+			o.value('fallback', _('Failover (Fallback)'));
+		o.value('select', _('Manual selection (Select)'));
 		o.default = 'urltest';
 		o.depends({'routing_mode': 'custom', '!reverse': true});
 		o.rmempty = false;
@@ -413,7 +413,7 @@ return view.extend({
 		const selectNodeOption = o;
 
 		o = s.taboption('routing', hp.CBIStaticList, 'main_urltest_nodes', _('Node selection'),
-			_('Pick one node group, or individual nodes (mutually exclusive). Reorder in the running list below; Fallback prefers the topmost node. Takes effect after Save & Apply.'));
+			_('Pick one node group, or individual nodes (mutually exclusive).'));
 		node_groups.forEach((group) => {
 			o.value('group:' + group.id, _('Node group · %s').format(group.label));
 		});
@@ -521,7 +521,7 @@ return view.extend({
 		 * on the right, current marker, drag to reorder where the
 		 * order matters. */
 		o = s.taboption('routing', form.DummyValue, '_running_list', _('Running list'),
-			_('Actual nodes in use order. Drag to reorder.'));
+			_('Actual nodes in use order. Drag to reorder; Fallback prefers the topmost node. Takes effect after Save & Apply.'));
 		o.depends('main_node', 'urltest');
 		o.depends('main_node', 'fallback');
 		o.depends('main_node', 'select');
