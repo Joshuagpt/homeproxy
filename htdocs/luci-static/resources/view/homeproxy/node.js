@@ -269,10 +269,12 @@ function normalizeTransport(transport) {
 	}
 }
 
-/* sing-box-extended only accepts these XHTTP modes; Xray's "auto"
- * and any unknown value fall back to stream-up. */
+/* sing-box-extended accepts Xray's "auto" as well (verified with
+ * sing-box check on the pinned kernel); it resolves like Xray:
+ * Reality -> stream-one, otherwise packet-up. Unknown or missing
+ * values fall back to auto, Xray's default. */
 function normalizeXhttpMode(mode) {
-	return ['packet-up', 'stream-up', 'stream-one'].includes(mode) ? mode : 'stream-up';
+	return ['auto', 'packet-up', 'stream-up', 'stream-one'].includes(mode) ? mode : 'auto';
 }
 
 /* The XHTTP "extra" parameter is raw JSON in standard share links,
@@ -1237,10 +1239,11 @@ function renderNodeSettings(section, data, features, main_node, routing_mode) {
 
 	/* XHTTP config start */
 	o = s.option(form.ListValue, 'xhttp_mode', _('Mode'));
+	o.value('auto', 'auto');
 	o.value('stream-up', 'stream-up');
 	o.value('packet-up', 'packet-up');
 	o.value('stream-one', 'stream-one');
-	o.default = 'stream-up';
+	o.default = 'auto';
 	o.depends('transport', 'xhttp');
 	o.modalonly = true;
 

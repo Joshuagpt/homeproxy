@@ -123,10 +123,11 @@ function normalize_transport(transport) {
 	}
 }
 
-/* sing-box-extended only accepts these XHTTP modes; Xray's "auto"
- * and any unknown value fall back to stream-up. */
+/* sing-box-extended accepts Xray's "auto" as well (verified with
+ * sing-box check on the pinned kernel); unknown or missing values
+ * fall back to auto, Xray's default. */
 function normalize_xhttp_mode(mode) {
-	return (mode in ['packet-up', 'stream-up', 'stream-one']) ? mode : 'stream-up';
+	return (mode in ['auto', 'packet-up', 'stream-up', 'stream-one']) ? mode : 'auto';
 }
 
 /* The XHTTP "extra" parameter is raw JSON in standard share links,
