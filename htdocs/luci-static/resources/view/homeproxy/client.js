@@ -694,14 +694,38 @@ return view.extend({
 					select: _('Manual selection (Select)')
 				};
 				const strategy = savedStrategy();
-				if (runningServiceState === false || !strategy) {
-					line.textContent = '· ' + _('NOT RUNNING');
-					line.style.color = 'var(--text-color-medium, gray)';
-				} else {
-					line.textContent = '· ' + labels[strategy];
-					line.style.color = 'var(--success-color, #2e8b57)';
+				const paint = (el) => {
+					if (!el)
+						return;
+					if (runningServiceState === false || !strategy) {
+						el.textContent = '· ' + _('NOT RUNNING');
+						el.style.color = 'var(--text-color-medium, gray)';
+					} else {
+						el.textContent = '· ' + labels[strategy];
+						el.style.color = 'var(--success-color, #2e8b57)';
+					}
+				};
+				paint(line);
+				/* Phone: the same text follows the "Running list"
+				 * title instead of sitting above the rows. */
+				const title = box.closest('.cbi-value')?.querySelector('.cbi-value-title');
+				if (title) {
+					let mobile = title.querySelector('.homeproxy-running-strategy-mobile');
+					if (!mobile) {
+						mobile = E('span', { 'class': 'homeproxy-running-strategy-mobile' });
+						mobile.style.fontWeight = 'bold';
+						mobile.style.marginLeft = '0.3em';
+						title.appendChild(mobile);
+					}
+					paint(mobile);
 				}
 			};
+			if (!document.getElementById('homeproxy-running-strategy-style')) {
+				const style = E('style', { 'id': 'homeproxy-running-strategy-style' },
+					'@media (max-width: 600px) { .homeproxy-running-strategy { display: none; } }' +
+					'@media (min-width: 601px) { .homeproxy-running-strategy-mobile { display: none; } }');
+				document.head.appendChild(style);
+			}
 			const update = () => {
 				rehydrateOutboundDelayState();
 				if (draggingRow && !draggingRow.isConnected)
