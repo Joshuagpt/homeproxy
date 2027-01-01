@@ -270,6 +270,38 @@ const methods = {
 		}
 	},
 
+	/* Current node of every outbound group in one Clash API query:
+	 * main-out plus each split rule's split-<section>-out. Returns
+	 * { currents: { <tag>: <node section> } }; empty when the
+	 * service is not running. */
+	outbound_currents: {
+		call: function(req) {
+			if (system('pidof sing-box >/dev/null 2>&1') !== 0)
+				return { currents: {}, error: 'sing-box not running' };
+			const fd = popen('/usr/bin/wget -qT3 -O- ' +
+				shellquote('http://127.0.0.1:19090/proxies') + ' 2>/dev/null');
+			if (!fd)
+				return { currents: {}, error: 'API unavailable' };
+			let output = '';
+			for (let line = fd.read('line'); length(line); line = fd.read('line'))
+				output += line;
+			fd.close();
+			let proxies = null;
+			try { proxies = json(output)?.proxies; } catch (e) {}
+			if (type(proxies) !== 'object')
+				return { currents: {}, error: 'API unavailable' };
+			const currents = {};
+			for (let tag in proxies) {
+				if (tag !== 'main-out' && !match(tag, /^split-[A-Za-z0-9_]+-out$/))
+					continue;
+				const m = match(proxies[tag]?.now || '', /^cfg-([A-Za-z0-9_]+)-out$/);
+				if (m)
+					currents[tag] = m[1];
+			}
+			return { currents: currents };
+		}
+	},
+
 	node_delay: {
 		args: { nodes: 'nodes', mode: 'mode' },
 		call: function(req) {

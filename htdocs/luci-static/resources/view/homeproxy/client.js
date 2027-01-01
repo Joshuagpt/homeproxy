@@ -39,9 +39,9 @@ const callWriteDomainList = rpc.declare({
 	expect: { '': {} }
 });
 
-const callMainOutbound = rpc.declare({
+const callOutboundCurrents = rpc.declare({
 	object: 'luci.homeproxy',
-	method: 'main_outbound',
+	method: 'outbound_currents',
 	expect: { '': {} }
 });
 
@@ -234,6 +234,9 @@ return view.extend({
 		 * null until the first status answer, kept across RPC
 		 * failures so the line does not flicker to not running. */
 		let runningServiceState = null;
+		/* Current node per outbound group tag (main-out and each
+		 * split-<section>-out), refreshed by the shared poll. */
+		let splitCurrents = {};
 		const repaintAllRunningLists = () => {
 			Object.values(runningListRepainters).forEach((fn) => {
 				try { fn(); } catch (e) {}
@@ -279,6 +282,7 @@ return view.extend({
 						/* Service stopped: stale delays/current marker
 						 * would imply nodes are currently usable. */
 						outboundDelayState.current = null;
+						splitCurrents = {};
 						outboundDelayState.lastTest = 0;
 						for (let k in outboundDelayState.results)
 							delete outboundDelayState.results[k];
@@ -290,18 +294,17 @@ return view.extend({
 						repaintAllRunningLists();
 						return;
 					}
-					if (strategy === 'select') {
-						/* main-out is the selected node itself. */
-						outboundDelayState.current = getTags()[0] || null;
+					/* One query for main-out and every split rule
+					 * group; RPC failure keeps the last state. */
+					callOutboundCurrents().then((res) => {
+						if (!res?.currents)
+							return;
+						splitCurrents = res.currents;
+						outboundDelayState.current = strategy === 'select' ?
+							(getTags()[0] || null) : (splitCurrents['main-out'] || null);
 						try { sessionStorage.setItem('homeproxy-delay-current', outboundDelayState.current || ''); } catch (e) {}
 						repaintAllRunningLists();
-					} else {
-						callMainOutbound().then((res) => {
-							outboundDelayState.current = res?.now || null;
-							try { sessionStorage.setItem('homeproxy-delay-current', outboundDelayState.current || ''); } catch (e) {}
-							repaintAllRunningLists();
-						}).catch(() => {});
-					}
+					}).catch(() => {});
 					const now = Date.now();
 					const interval = Math.max(10, parseInt(uci.get('homeproxy', 'config', 'main_urltest_interval') || '300', 10)) * 1000;
 					if (outboundDelayState.inFlight || now - outboundDelayState.lastTest < interval)
@@ -327,7 +330,7 @@ return view.extend({
 			 * a retest only runs if the interval has elapsed. */
 			tick();
 		};
-		const styleDelayRow = (row, label, badge, nodeId) => {
+		const styleDelayRow = (row, label, badge, nodeId, currentId) => {
 			row.title = label.textContent;
 			label.style.flex = '1 1 auto';
 			label.style.minWidth = '0';
@@ -344,7 +347,7 @@ return view.extend({
 			badge.style.marginRight = '1.8em';
 			badge.style.fontVariantNumeric = 'tabular-nums';
 			const result = outboundDelayState.results[nodeId];
-			const isCurrent = !!nodeId && outboundDelayState.current === nodeId;
+			const isCurrent = !!nodeId && (currentId !== undefined ? currentId : outboundDelayState.current) === nodeId;
 			badge.textContent = (result == null ? _('Not tested') :
 				(result < 0 ? _('Timeout') : result + ' ms')) + (isCurrent ? ' ●' : '');
 			badge.title = isCurrent ? _('Currently in use') : '';
@@ -2035,34 +2038,61 @@ return view.extend({
 			direct: _('Direct'),
 			reject: _('Reject')
 		};
-		const splitExitText = (res) => {
+		/* Row status: saved strategy plus the rule group's real
+		 * current node from the Clash API (shared poll), with the
+		 * reuse-delay cache value. Disabled rules and a stopped
+		 * service show NOT RUNNING. */
+		const paintSplitStatus = (el, section_id) => {
+			const res = uci.get(data[0], section_id) || {};
 			const strategy = res.strategy || 'urltest';
-			if (strategy === 'direct' || strategy === 'reject')
-				return splitStrategyLabels[strategy];
-			let exit = '';
-			let nodeId = null;
-			if (strategy === 'select') {
-				nodeId = res.select_node;
-				exit = proxy_nodes[nodeId] || '';
-			} else {
-				const entries = Array.isArray(res.nodes) ? res.nodes : (res.nodes ? [res.nodes] : []);
-				const groupEntry = entries.find((v) => typeof v === 'string' && v.startsWith('group:'));
-				if (groupEntry) {
-					const group = node_groups.find((g) => g.id === groupEntry.slice(6));
-					exit = group ? _('Node group · %s').format(group.label) : '';
-					nodeId = group?.nodes[0] || null;
-				} else {
-					nodeId = entries.find((v) => proxy_nodes[v]) || null;
-					exit = nodeId ? proxy_nodes[nodeId] : '';
-				}
+			el.replaceChildren();
+			el.style.display = 'flex';
+			el.style.alignItems = 'center';
+			el.style.maxWidth = '100%';
+			const text = E('span');
+			text.style.flex = '1 1 auto';
+			text.style.minWidth = '0';
+			text.style.overflow = 'hidden';
+			text.style.textOverflow = 'ellipsis';
+			text.style.whiteSpace = 'nowrap';
+			el.appendChild(text);
+			if (res.enabled !== '1' || runningServiceState === false) {
+				text.textContent = _('NOT RUNNING');
+				text.style.color = 'var(--text-color-medium, gray)';
+				el.title = text.textContent;
+				return;
 			}
+			if (strategy === 'direct' || strategy === 'reject') {
+				text.textContent = splitStrategyLabels[strategy];
+				el.title = text.textContent;
+				return;
+			}
+			const nodeId = strategy === 'select' ? res.select_node :
+				splitCurrents['split-' + section_id + '-out'];
+			text.textContent = '%s · %s'.format(
+				splitStrategyLabels[strategy] || strategy,
+				(nodeId && proxy_nodes[nodeId]) || '—');
 			rehydrateOutboundDelayState();
 			const delay = nodeId ? outboundDelayState.results[nodeId] : null;
-			const delayText = delay == null ? _('Not tested') :
-				(delay < 0 ? _('Timeout') : delay + ' ms');
-			return '%s · %s · %s'.format(splitStrategyLabels[strategy] || strategy,
-				exit || _('No node selected'), delayText);
+			const badge = E('span', {},
+				(delay == null ? _('Not tested') :
+				(delay < 0 ? _('Timeout') : delay + ' ms')) + (nodeId ? ' ●' : ''));
+			badge.style.flex = '0 0 auto';
+			badge.style.marginLeft = '0.5em';
+			badge.style.fontVariantNumeric = 'tabular-nums';
+			badge.title = nodeId ? _('Currently in use') : '';
+			badge.style.color = delay == null ? 'inherit' :
+				(delay < 0 ? 'var(--error-color, #d9534f)' :
+				(delay > 500 ? 'var(--warning-color, #e67e22)' :
+				'var(--success-color, #2e8b57)'));
+			el.appendChild(badge);
+			el.title = text.textContent + ' · ' + badge.textContent;
 		};
+		const paintAllSplitRows = () => {
+			document.querySelectorAll('.homeproxy-split-status').forEach((el) =>
+				paintSplitStatus(el, el.getAttribute('data-section')));
+		};
+		runningListRepainters['split-rows'] = paintAllSplitRows;
 
 		o = s.taboption('split', form.DummyValue, '_split_custom_hint');
 		o.depends('routing_mode', 'custom');
@@ -2143,11 +2173,13 @@ return view.extend({
 
 		so = ss.option(form.DummyValue, '_split_status', _('Strategy · Exit'));
 		so.modalonly = false;
-		so.textvalue = function(section_id) {
-			const res = uci.get(data[0], section_id) || {};
-			if (res.enabled !== '1')
-				return _('NOT RUNNING');
-			return splitExitText(res);
+		so.renderWidget = function(section_id) {
+			const el = E('span', {
+				'class': 'homeproxy-split-status',
+				'data-section': section_id
+			});
+			paintSplitStatus(el, section_id);
+			return el;
 		};
 
 		so = ss.option(form.ListValue, 'match_type', _('Match type'));
@@ -2462,14 +2494,21 @@ return view.extend({
 					else
 						ids.forEach((id) => box.appendChild(makeRow(id, draggable)));
 				}
+				let strategyNow = null;
+				try { strategyNow = splitStrategyOption.formvalue(section_id); } catch (e) {}
+				strategyNow = strategyNow || uci.get(data[0], section_id, 'strategy') || 'urltest';
+				const ruleCurrent = strategyNow === 'select' ?
+					(uci.get(data[0], section_id, 'select_node') || null) :
+					(splitCurrents['split-' + section_id + '-out'] || null);
 				box.querySelectorAll('.homeproxy-running-node').forEach((row) => {
 					const badge = row.querySelector('.homeproxy-node-delay');
 					styleDelayRow(row, row.querySelector('.homeproxy-running-label'),
-						badge, row.getAttribute('data-node'));
+						badge, row.getAttribute('data-node'), ruleCurrent);
 					badge.style.marginRight = '0.2em';
 				});
 			};
 			splitSelection.repaint = update;
+			runningListRepainters['split-modal'] = update;
 			splitStrategyOption.onchange = () => window.setTimeout(update, 0);
 			splitSelectOption.onchange = () => window.setTimeout(update, 0);
 			update();
