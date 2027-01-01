@@ -1773,7 +1773,8 @@ return view.extend({
 				}
 			}, [ _('Add') ]);
 			nameEl.addEventListener('keydown', (ev) => {
-				if (ev.key === 'Enter') {
+				/* Ignore the Enter that confirms an IME candidate. */
+				if (ev.key === 'Enter' && !ev.isComposing) {
 					ev.preventDefault();
 					addBtn.click();
 				}
