@@ -33,7 +33,7 @@ config homeproxy 'config'
 	option ipv6_support '1'
 	option ipv6_proxy '0'
 	option webrtc_protection '1'
-	option traffic_stats_enabled '1'
+	option traffic_stats_enabled '0'
 	option github_token ''
 	option log_level 'warn'
 

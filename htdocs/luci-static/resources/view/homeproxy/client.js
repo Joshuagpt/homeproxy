@@ -2841,8 +2841,8 @@ return view.extend({
 
 		o = s.taboption('traffic', form.Flag, 'traffic_stats_enabled',
 			_('Resident traffic collection'),
-			_('Collect per-exit and per-domain traffic since the service started, even while this page is closed. Uses a small resident process; turn it off on memory-tight routers, then statistics only accumulate while this page is open. Takes effect after Save & Apply.'));
-		o.default = o.enabled;
+			_('Collect per-exit and per-domain traffic since the service started, even while this page is closed. The resident process uses about 5-10 MB of memory; on 256M routers with tight memory keep it off, then statistics only accumulate while this page is open. Off by default. Takes effect after Save & Apply.'));
+		o.default = o.disabled;
 
 		o = s.taboption('traffic', form.DummyValue, '_traffic');
 		o.renderWidget = function() {

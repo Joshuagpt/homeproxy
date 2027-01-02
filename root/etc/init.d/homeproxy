@@ -230,12 +230,12 @@ start_service() {
 	fi
 
 	# Traffic collector: resident aggregation since service start,
-	# only with the client running and the switch on (default on;
-	# turn off on memory-tight routers). Aggregates live in tmpfs
-	# and are cleared here so every start counts from zero.
+	# only with the client running and the switch on (default off;
+	# users opt in). Aggregates live in tmpfs and are cleared
+	# here so every start counts from zero.
 	if [ "$outbound_node" != "nil" ]; then
 		local traffic_stats_enabled
-		config_get_bool traffic_stats_enabled "config" "traffic_stats_enabled" "1"
+		config_get_bool traffic_stats_enabled "config" "traffic_stats_enabled" "0"
 		rm -f "$RUN_DIR/traffic.json" "$RUN_DIR/traffic.json.tmp"
 		if [ "$traffic_stats_enabled" = "1" ]; then
 			procd_open_instance "traffic-collector"
