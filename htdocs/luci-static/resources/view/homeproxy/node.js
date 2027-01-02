@@ -46,6 +46,16 @@ const groupDelayState = {
 	testing: false
 };
 
+/* Single colour rule for every delay badge, cold and hot alike:
+ * timeout red, over 500 ms orange, otherwise green, untested grey
+ * (empty colour inherits the theme text colour). */
+function delayColor(delay) {
+	if (delay == null)
+		return '';
+	return delay < 0 ? 'var(--error-color, #d9534f)' :
+		(delay > 500 ? 'var(--warning-color, #e67e22)' : 'var(--success-color, #2e8b57)');
+}
+
 function formatGroupDelay(section_id) {
 	const delay = groupDelayState.results[section_id];
 	if (delay == null)
@@ -57,8 +67,7 @@ function updateGroupDelayLabel(section_id) {
 	const delay = groupDelayState.results[section_id];
 	document.querySelectorAll('[data-group-delay="' + section_id + '"]').forEach((el) => {
 		el.textContent = groupDelayState.testing && delay == null ? _('Testing...') : formatGroupDelay(section_id);
-		el.style.color = delay == null ? '' :
-			(delay < 0 ? 'var(--error-color, #d9534f)' : (delay > 500 ? 'var(--warning-color, #e67e22)' : 'var(--success-color, #2e8b57)'));
+		el.style.color = delayColor(delay);
 	});
 }
 
@@ -125,8 +134,7 @@ function updateNodeDelayLabel(section_id) {
 	document.querySelectorAll('[data-node-delay="' + section_id + '"]').forEach((el) => {
 		el.textContent = nodeDelayState.testing && result == null ? _('Testing...') : formatNodeDelay(section_id);
 		el.title = result?.error || '';
-		el.style.color = result == null ? '' :
-			(result.delay < 0 ? 'var(--error-color, #d9534f)' : (result.delay > 500 ? 'var(--warning-color, #e67e22)' : 'var(--success-color, #2e8b57)'));
+		el.style.color = delayColor(result?.delay);
 	});
 }
 
@@ -239,8 +247,7 @@ function decorateGroupNodeList(widget, data, nodeSections) {
 		if (badge) {
 			badge.textContent = formatGroupDelay(input.value);
 			const delay = groupDelayState.results[input.value];
-			badge.style.color = delay == null ? '' :
-				(delay < 0 ? 'var(--error-color, #d9534f)' : (delay > 500 ? 'var(--warning-color, #e67e22)' : 'var(--success-color, #2e8b57)'));
+			badge.style.color = delayColor(delay);
 		}
 		if (!badge) {
 			badge = E('span', {
@@ -253,12 +260,7 @@ function decorateGroupNodeList(widget, data, nodeSections) {
 			badge.style.marginRight = '1.8em';
 			badge.style.fontVariantNumeric = 'tabular-nums';
 			badge.style.whiteSpace = 'nowrap';
-			const result = nodeDelayState.results[input.value];
-			if (result != null) {
-				badge.title = result.error || '';
-				badge.style.color = result.delay < 0 ? 'var(--error-color, #d9534f)' :
-					(result.delay > 500 ? 'var(--warning-color, #e67e22)' : 'var(--success-color, #2e8b57)');
-			}
+			badge.style.color = delayColor(groupDelayState.results[input.value]);
 			item.insertBefore(badge, input);
 		}
 		let editBtn = widget.querySelector(
@@ -830,8 +832,7 @@ function renderNodeSettings(section, data, features, main_node, routing_mode) {
 		const el = E('span', { 'data-node-delay': section_id }, formatNodeDelay(section_id));
 		if (result != null) {
 			el.title = result.error || '';
-			el.style.color = result.delay < 0 ? 'var(--error-color, #d9534f)' :
-				(result.delay > 500 ? 'var(--warning-color, #e67e22)' : 'var(--success-color, #2e8b57)');
+			el.style.color = delayColor(result.delay);
 		}
 		return el;
 	};
