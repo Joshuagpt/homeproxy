@@ -3370,8 +3370,8 @@ msgstr "打开本页期间累加统计，服务重启后清零；极短连接可
 msgid "Resident traffic collection"
 msgstr "常驻流量采集"
 
-msgid "Collect per-exit and per-domain traffic since the service started, even while this page is closed. The resident process uses about 5-10 MB of memory; on 256M routers with tight memory keep it off, then statistics only accumulate while this page is open. Off by default. Takes effect after Save & Apply."
-msgstr "统计服务开启以来按出口/域名的全部流量，关页面也累计。常驻进程约占用 5–10MB 内存；256M 内存紧张可保持关闭，关闭时仅页面打开期间统计。默认关闭，保存并应用后生效。"
+msgid "Collect all traffic by exit/domain after the service starts, accumulating even while this page is closed, at the cost of extra memory usage; when off, statistics only accumulate while this page is open; takes effect after Save & Apply."
+msgstr "统计服务开启后按出口/域名分类的全部流量，关页面也累计，会额外增加内存占用；关闭时仅页面打开期间统计；保存并应用后生效。"
 
 msgid "Totals count since the service started and reset on restart. With resident collection on, exit and domain breakdowns also cover time while this page was closed; very short connections may be missed."
 msgstr "累计流量自服务开启起算，重启清零。常驻采集开启时，出口/域名统计包含关页面期间；极短连接可能漏计。"
