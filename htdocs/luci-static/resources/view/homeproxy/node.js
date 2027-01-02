@@ -22,7 +22,9 @@ const callNodeDelay = rpc.declare({
 	expect: { '': {} }
 });
 
-/* Manual delay test state, kept across LuCI tab re-renders. */
+/* Cold-start delay state for the node page test-all button.
+ * Kept in its own sessionStorage key so cold values never
+ * overwrite the reuse (hot) cache below. */
 const nodeDelayState = {
 	results: (() => {
 		try { return JSON.parse(sessionStorage.getItem('homeproxy-node-delay') || '{}'); }
@@ -30,6 +32,77 @@ const nodeDelayState = {
 	})(),
 	testing: false
 };
+
+/* Reuse-connection (hot) delay state for the node-group modal,
+ * shared with the client running list / split rules through the
+ * same sessionStorage key, so group values match the running
+ * list. Plain numbers, -1 = timeout. The probe runs in a
+ * temporary instance, so it works with the service stopped. */
+const groupDelayState = {
+	results: (() => {
+		try { return JSON.parse(sessionStorage.getItem('homeproxy-delay-results') || '{}'); }
+		catch (e) { return {}; }
+	})(),
+	testing: false
+};
+
+function formatGroupDelay(section_id) {
+	const delay = groupDelayState.results[section_id];
+	if (delay == null)
+		return _('Not tested');
+	return delay >= 0 ? delay + ' ms' : _('Timeout');
+}
+
+function updateGroupDelayLabel(section_id) {
+	const delay = groupDelayState.results[section_id];
+	document.querySelectorAll('[data-group-delay="' + section_id + '"]').forEach((el) => {
+		el.textContent = groupDelayState.testing && delay == null ? _('Testing...') : formatGroupDelay(section_id);
+		el.style.color = delay == null ? '' :
+			(delay < 0 ? 'var(--error-color, #d9534f)' : (delay > 500 ? 'var(--warning-color, #e67e22)' : 'var(--success-color, #2e8b57)'));
+	});
+}
+
+/* Reuse-connection probe for a group's nodes: per-node temporary
+ * instances in batches of 3 (backend), second-request timing,
+ * same caliber as the running list. */
+function testGroupDelays(section_ids, trigger_btn, reset_text) {
+	if (groupDelayState.testing || !section_ids.length)
+		return Promise.resolve();
+	/* Pick up hot results the running list wrote meanwhile. */
+	try {
+		Object.assign(groupDelayState.results,
+			JSON.parse(sessionStorage.getItem('homeproxy-delay-results') || '{}'));
+	} catch (e) {}
+	groupDelayState.testing = true;
+	if (trigger_btn) {
+		trigger_btn.disabled = true;
+		setButtonText(trigger_btn, _('Testing...'));
+	}
+	section_ids.forEach((section_id) => {
+		delete groupDelayState.results[section_id];
+		updateGroupDelayLabel(section_id);
+	});
+	return callNodeDelay(section_ids.join(','), 'reuse').then((res) => {
+		if (res?.error) {
+			ui.addNotification(null, E('p', _('Node delay test failed: %s').format(res.error)));
+		} else {
+			section_ids.forEach((section_id) => {
+				const delay = res?.results?.[section_id]?.delay;
+				groupDelayState.results[section_id] = Number.isInteger(delay) ? delay : -1;
+			});
+			try { sessionStorage.setItem('homeproxy-delay-results', JSON.stringify(groupDelayState.results)); } catch (e) {}
+		}
+	}).catch((err) => {
+		ui.addNotification(null, E('p', _('Node delay test failed: %s').format(err)));
+	}).finally(() => {
+		groupDelayState.testing = false;
+		if (trigger_btn) {
+			trigger_btn.disabled = false;
+			setButtonText(trigger_btn, reset_text || _('Test delay'));
+		}
+		section_ids.forEach((section_id) => updateGroupDelayLabel(section_id));
+	});
+}
 
 function formatNodeDelay(section_id) {
 	const result = nodeDelayState.results[section_id];
@@ -163,11 +236,17 @@ function decorateGroupNodeList(widget, data, nodeSections) {
 		label.style.textOverflow = 'ellipsis';
 		label.style.whiteSpace = 'nowrap';
 		let badge = item.querySelector('.homeproxy-node-delay');
+		if (badge) {
+			badge.textContent = formatGroupDelay(input.value);
+			const delay = groupDelayState.results[input.value];
+			badge.style.color = delay == null ? '' :
+				(delay < 0 ? 'var(--error-color, #d9534f)' : (delay > 500 ? 'var(--warning-color, #e67e22)' : 'var(--success-color, #2e8b57)'));
+		}
 		if (!badge) {
 			badge = E('span', {
 				'class': 'homeproxy-node-delay',
-				'data-node-delay': input.value
-			}, formatNodeDelay(input.value));
+				'data-group-delay': input.value
+			}, formatGroupDelay(input.value));
 			badge.style.flex = '0 0 auto';
 			badge.style.textAlign = 'right';
 			badge.style.marginLeft = '0.5em';
@@ -1839,7 +1918,7 @@ return view.extend({
 						ui.addNotification(null, E('p', _('No nodes in this group.')));
 						return;
 					}
-					testNodeDelays(nodes, ev.target, _('Test delay'));
+					testGroupDelays(nodes, ev.target, _('Test delay'));
 				}
 			}, [ _('Test delay') ]);
 			testBtn.style.flex = '0 0 auto';
@@ -1854,7 +1933,7 @@ return view.extend({
 		};
 
 		so = ss.option(hp.CBIStaticList, 'nodes', _('Nodes'),
-			_('Select nodes in this group. Drag to reorder. A node may belong to multiple groups. Delay test uses the current selection, including unsaved changes; editing a node refreshes its name here after saving.'));
+			_('Select nodes in this group. Drag to reorder. A node may belong to multiple groups. Delay test is a reuse-connection test (same caliber as the running list, works with the service stopped) and uses the current selection, including unsaved changes; editing a node refreshes its name here after saving.'));
 		uci.sections(data[0], 'node', (res) => {
 			so.value(res['.name'], String.format('%s %s', hp.nodePrefix(res),
 				res.label || ((res.address || '') + ':' + (res.port || ''))));
