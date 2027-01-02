@@ -3373,8 +3373,3 @@ msgstr "统计服务开启后按出口/域名分类的全部流量，关页面�
 msgid "Totals count since the service started and reset on restart. With resident collection on, exit and domain breakdowns also cover time while this page was closed; very short connections may be missed."
 msgstr "累计流量自服务开启起算，重启清零。常驻采集开启时，出口/域名统计包含关页面期间；极短连接可能漏计。"
 
-msgid "- Please select -"
-msgstr "- 请选择 -"
-
-msgid "Please select a preset category."
-msgstr "请选择预设分类。"

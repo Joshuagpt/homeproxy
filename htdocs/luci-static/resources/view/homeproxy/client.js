@@ -2415,25 +2415,17 @@ return view.extend({
 		so.rmempty = false;
 
 		so = ss.option(form.ListValue, 'preset', _('Preset category'));
-		/* Placeholder on top of the modal dropdown so a preset
-		 * is never picked by default; saving with it selected
-		 * is rejected below. Stored presets show as-is and can
-		 * be changed; the label follows it. */
-		so.value('', _('- Please select -'));
+		/* No placeholder: the label is locked to the preset
+		 * name in preset mode, so the shown name always matches
+		 * the effective preset and cannot be picked by mistake. */
 		splitPresets.forEach(([value, label]) => so.value(value, label));
-		so.default = '';
+		so.default = splitPresets[0][0];
 		/* Legacy twitter/x presets merged into twitter-x. */
 		so.cfgvalue = function(section_id) {
 			const value = form.ListValue.prototype.cfgvalue.call(this, section_id);
 			if (value === 'twitter' || value === 'x')
 				return 'twitter-x';
-			return value || '';
-		};
-		so.validate = function(section_id, value) {
-			const matchType = this.section.formvalue(section_id, 'match_type');
-			if ((matchType === 'preset' || !matchType) && !value)
-				return _('Please select a preset category.');
-			return true;
+			return value || splitPresets[0][0];
 		};
 		so.write = function(section_id, value) {
 			uci.set(data[0], section_id, 'preset', value);
