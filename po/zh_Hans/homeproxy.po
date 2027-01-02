@@ -3266,3 +3266,15 @@ msgstr "名为“%s”的规则已存在。"
 
 msgid "Failed to add rule: %s"
 msgstr "添加规则失败：%s"
+
+msgid "IPv6 proxy"
+msgstr "IPv6 代理"
+
+msgid "Dual-stack proxying. Only enable when the node server has IPv6 egress. When off, domestic IPv6 goes direct and foreign domains only return IPv4. Requires IPv6 support; not applied in custom routing mode."
+msgstr "双栈代理。仅当节点服务器有 IPv6 出口时开启。关闭时国内 IPv6 直连、国外域名只返回 IPv4。需同时开启 IPv6 支持；自定义路由模式下不生效。"
+
+msgid "WebRTC leak protection"
+msgstr "WebRTC 防泄漏"
+
+msgid "Reject STUN ports 3478/5349/19302 for proxied clients so WebRTC cannot leak the real IP. May affect FaceTime and similar calls."
+msgstr "对被代理设备拒绝 STUN 端口 3478/5349/19302，防止 WebRTC 泄漏真实 IP。可能影响 FaceTime 等通话。"
