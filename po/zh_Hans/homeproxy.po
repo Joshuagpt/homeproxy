@@ -3379,5 +3379,5 @@ msgstr "累计流量自服务开启起算，重启清零。常驻采集开启时
 msgid "- Please select -"
 msgstr "- 请选择 -"
 
-msgid "Please select a preset category."
-msgstr "请选择预设分类。"
+msgid "Please select a preset category or Custom rule."
+msgstr "请选择预设分类或自定义规则。"

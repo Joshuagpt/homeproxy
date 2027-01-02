@@ -2227,8 +2227,12 @@ return view.extend({
 		 * the edit modal opens with the preset prefilled. */
 		ss.renderSectionAdd = function() {
 			const section = this;
+			/* Placeholder first so a preset is never picked by
+			 * default (previously Google); Custom rule stays an
+			 * explicit choice below it. */
 			const presetEl = E('select', { 'class': 'cbi-input-select' },
-				[ E('option', { 'value': '' }, _('Custom rule')) ].concat(
+				[ E('option', { 'value': '__placeholder__' }, _('- Please select -')),
+				  E('option', { 'value': '' }, _('Custom rule')) ].concat(
 					splitPresets.map(([value, label]) =>
 						E('option', { 'value': value }, label))));
 			const addBtn = E('button', {
@@ -2236,6 +2240,11 @@ return view.extend({
 				'type': 'button',
 				'click': (ev) => {
 					ev.preventDefault();
+					if (presetEl.value === '__placeholder__') {
+						ui.addNotification(null, E('p',
+							_('Please select a preset category or Custom rule.')));
+						return;
+					}
 					const preset = presetEl.value;
 					const label = preset ?
 						splitPresets.find(([v]) => v === preset)[1] : _('New rule');
@@ -2304,14 +2313,17 @@ return view.extend({
 		so.rmempty = false;
 		so.editable = true;
 
+		/* Label stays readonly text in the grid (pre-PR #46
+		 * layout); editable=true would render a second input in
+		 * the table beside the modal clone, and the main form
+		 * parse of that stale table input overwrites the modal
+		 * edit on Save & Apply. forcewrite makes the modal save
+		 * always land label/preset even if cfgvalue is stale. */
 		so = ss.option(form.Value, 'label', _('Label'));
 		so.load = L.bind(hp.loadDefaultLabel, this, data[0]);
-		so.editable = true;
 		so.rmempty = false;
+		so.forcewrite = true;
 		so.validate = L.bind(hp.validateUniqueValue, this, data[0], 'routing_split_rule', 'label');
-		so.write = function(section_id, value) {
-			uci.set(data[0], section_id, 'label', value);
-		};
 
 		so = ss.option(form.DummyValue, '_split_status', _('Strategy · Exit'));
 		/* GridSection only calls renderWidget for editable columns;
@@ -2351,25 +2363,18 @@ return view.extend({
 		so.rmempty = false;
 
 		so = ss.option(form.ListValue, 'preset', _('Preset category'));
-		so.value('', _('- Please select -'));
 		splitPresets.forEach(([value, label]) => so.value(value, label));
-		so.default = '';
 		/* Legacy twitter/x presets merged into twitter-x. */
 		so.cfgvalue = function(section_id) {
 			const value = form.ListValue.prototype.cfgvalue.call(this, section_id);
 			if (value === 'twitter' || value === 'x')
 				return 'twitter-x';
-			return value || '';
-		};
-		so.validate = function(section_id, value) {
-			const matchType = this.section.formvalue(section_id, 'match_type');
-			if ((matchType === 'preset' || !matchType) && !value)
-				return _('Please select a preset category.');
-			return true;
+			return value;
 		};
 		so.depends('match_type', 'preset');
 		so.modalonly = true;
 		so.rmempty = false;
+		so.forcewrite = true;
 
 		so = ss.option(form.DynamicList, 'domain_suffix', _('Domain suffix'),
 			_('One domain suffix per entry, e.g. example.com.'));
