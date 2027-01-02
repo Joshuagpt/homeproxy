@@ -949,7 +949,7 @@ return view.extend({
 		o = s.taboption('routing', form.ListValue, 'routing_mode', _('Routing mode'));
 		o.value('gfwlist', _('GFWList'));
 		o.value('bypass_mainland_china', _('Bypass mainland China'));
-		o.value('proxy_mainland_china', _('Overseas return-to-China proxy'));
+		o.value('proxy_mainland_china', _('Overseas return to China'));
 		o.value('custom', _('Custom routing'));
 		o.value('global', _('Global'));
 		o.default = 'bypass_mainland_china';
@@ -2111,14 +2111,28 @@ return view.extend({
 		const splitPresets = [
 			['google', 'Google'], ['openai', 'OpenAI'], ['youtube', 'YouTube'],
 			['telegram', 'Telegram'], ['github', 'GitHub'], ['microsoft', 'Microsoft'],
-			['apple', 'Apple'], ['netflix', 'Netflix'], ['google-gemini', 'Gemini']
+			['apple', 'Apple'], ['netflix', 'Netflix'], ['google-gemini', 'Gemini'],
+			['anthropic', 'Claude'], ['twitter-x', 'Twitter/X'],
+			['xai', 'Grok']
 		];
 		const splitStrategyLabels = {
 			urltest: _('Automatic test (URLTest)'),
 			fallback: _('Failover (Fallback)'),
 			select: _('Manual selection (Select)'),
-			direct: _('Direct'),
-			reject: _('Reject')
+			direct: _('Direct (Direct)'),
+			reject: _('Reject (Reject)')
+		};
+		/* A proxy-class rule whose exit was deleted is inert and
+		 * falls back to the main strategy; flag it in the row. */
+		const splitExitDeleted = (res) => {
+			const strategy = res.strategy || 'urltest';
+			if (strategy === 'direct' || strategy === 'reject')
+				return false;
+			if (strategy === 'select')
+				return !proxy_nodes[res.select_node];
+			const entries = Array.isArray(res.nodes) ? res.nodes :
+				(res.nodes ? [res.nodes] : []);
+			return !expandEntries(entries).length;
 		};
 		/* Row status: saved strategy plus the rule group's real
 		 * current node from the Clash API (shared poll), with the
@@ -2141,6 +2155,12 @@ return view.extend({
 			if (res.enabled !== '1' || runningServiceState === false) {
 				text.textContent = _('NOT RUNNING');
 				text.style.color = 'var(--text-color-medium, gray)';
+				el.title = text.textContent;
+				return;
+			}
+			if (splitExitDeleted(res)) {
+				text.textContent = _('Exit deleted');
+				text.style.color = 'var(--error-color, #d9534f)';
 				el.title = text.textContent;
 				return;
 			}
@@ -2175,6 +2195,12 @@ return view.extend({
 				paintSplitStatus(el, el.getAttribute('data-section')));
 		};
 		runningListRepainters['split-rows'] = paintAllSplitRows;
+
+		o = s.taboption('split', form.DummyValue, '_split_hint');
+		o.renderWidget = function() {
+			return E('div', { 'class': 'cbi-value-description' },
+				_('By default, or when a rule is disabled, proxied traffic uses the main node strategy. When a rule is enabled, matching traffic uses that rule\'s exit. Direct suits precise bypass for domestic/local services; Reject can block ad and tracking domains. Rules are matched from top to bottom; earlier rules take priority, and dragging changes the order.'));
+		};
 
 		o = s.taboption('split', form.DummyValue, '_split_custom_hint');
 		o.depends('routing_mode', 'custom');
@@ -2266,6 +2292,8 @@ return view.extend({
 			const strategy = res.strategy || 'urltest';
 			if (strategy === 'direct' || strategy === 'reject')
 				return splitStrategyLabels[strategy];
+			if (splitExitDeleted(res))
+				return _('Exit deleted');
 			const nodeId = strategy === 'select' ? res.select_node :
 				splitCurrents['split-' + section_id + '-out'];
 			return '%s · %s'.format(splitStrategyLabels[strategy] || strategy,
@@ -2290,6 +2318,11 @@ return view.extend({
 
 		so = ss.option(form.ListValue, 'preset', _('Preset category'));
 		splitPresets.forEach(([value, label]) => so.value(value, label));
+		/* Legacy twitter/x presets merged into twitter-x. */
+		so.cfgvalue = function(section_id) {
+			const value = form.ListValue.prototype.cfgvalue.call(this, section_id);
+			return (value === 'twitter' || value === 'x') ? 'twitter-x' : value;
+		};
 		so.depends('match_type', 'preset');
 		so.modalonly = true;
 		so.rmempty = false;

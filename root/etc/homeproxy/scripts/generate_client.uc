@@ -596,7 +596,8 @@ function expand_main_nodes(entries) {
  * Enabled rules in UCI order; first match wins. Match descriptors are
  * resolved here so DNS, outbound and route generation share them. */
 const split_presets = ['google', 'openai', 'youtube', 'telegram', 'github',
-	'microsoft', 'apple', 'netflix', 'google-gemini'];
+	'microsoft', 'apple', 'netflix', 'google-gemini', 'anthropic',
+	'twitter-x', 'twitter', 'x', 'xai'];
 const split_rules = [];
 const split_rulesets = [];
 if (routing_mode !== 'custom') {
@@ -606,18 +607,37 @@ if (routing_mode !== 'custom') {
 			return;
 		const strategy = (cfg.strategy in ['urltest', 'fallback', 'select', 'direct', 'reject'])
 			? cfg.strategy : 'urltest';
+		/* A proxy-class rule whose exit node/group was deleted is
+		 * inert: emit no DNS/route rule for it, so matched traffic
+		 * falls back to the main strategy instead of leaking direct. */
+		let nodes = [];
+		if (strategy in ['urltest', 'fallback'])
+			nodes = expand_main_nodes((type(cfg.nodes) === 'array') ? cfg.nodes :
+				(isEmpty(cfg.nodes) ? [] : [cfg.nodes]));
+		else if (strategy === 'select' && uci.get(uciconfig, cfg.select_node, 'type'))
+			nodes = [cfg.select_node];
+		if (!(strategy in ['direct', 'reject']) && !length(nodes))
+			return;
 		let match_desc = null;
 		if (cfg.match_type === 'preset' && cfg.preset in split_presets) {
-			const tag = 'geosite-' + cfg.preset;
-			if (!seen_ruleset[tag]) {
-				seen_ruleset[tag] = true;
-				push(split_rulesets, {
-					type: 'remote', tag: tag, format: 'binary',
-					url: 'https://fastly.jsdelivr.net/gh/1715173329/sing-geosite@rule-set-unstable/geosite-' + cfg.preset + '.srs',
-					update_interval: '1d'
-				});
+			/* Twitter/X is one preset backed by both rule sets;
+			 * legacy twitter/x values map to the same combination. */
+			const preset_sets = (cfg.preset in ['twitter-x', 'twitter', 'x'])
+				? ['twitter', 'x'] : [cfg.preset];
+			const tags = [];
+			for (let preset_set in preset_sets) {
+				const tag = 'geosite-' + preset_set;
+				push(tags, tag);
+				if (!seen_ruleset[tag]) {
+					seen_ruleset[tag] = true;
+					push(split_rulesets, {
+						type: 'remote', tag: tag, format: 'binary',
+						url: 'https://fastly.jsdelivr.net/gh/1715173329/sing-geosite@rule-set-unstable/geosite-' + preset_set + '.srs',
+						update_interval: '1d'
+					});
+				}
 			}
-			match_desc = { rule_set: tag };
+			match_desc = { rule_set: (length(tags) === 1) ? tags[0] : tags };
 		} else if (cfg.match_type === 'remote_ruleset' &&
 			   type(cfg.ruleset_url) === 'string' &&
 			   match(cfg.ruleset_url, /^https?:\/\//)) {
@@ -647,12 +667,6 @@ if (routing_mode !== 'custom') {
 		}
 		if (!match_desc)
 			return;
-		let nodes = [];
-		if (strategy in ['urltest', 'fallback'])
-			nodes = expand_main_nodes((type(cfg.nodes) === 'array') ? cfg.nodes :
-				(isEmpty(cfg.nodes) ? [] : [cfg.nodes]));
-		else if (strategy === 'select' && uci.get(uciconfig, cfg.select_node, 'type'))
-			nodes = [cfg.select_node];
 		push(split_rules, {
 			name: cfg['.name'], strategy: strategy, match: match_desc, nodes: nodes,
 			tag: 'split-' + cfg['.name'] + '-out'
@@ -1621,19 +1635,14 @@ if (!isEmpty(main_node)) {
 	}
 
 	/* Split rule exits: one outbound group per rule so the Clash API
-	 * can report its current node (step 3). Empty exits degrade to
-	 * direct instead of emitting an empty group. */
+	 * can report its current node (step 3). Rules with a deleted
+	 * exit were already dropped above, so nodes is never empty. */
 	const split_interval = uci.get(uciconfig, ucimain, 'main_urltest_interval');
 	const split_tolerance = uci.get(uciconfig, ucimain, 'main_urltest_tolerance');
 	for (let rule in split_rules) {
 		if (rule.strategy in ['direct', 'reject'])
 			continue;
-		if (!length(rule.nodes)) {
-			push(config.outbounds, {
-				type: 'direct', tag: rule.tag,
-				routing_mark: strToInt(self_mark)
-			});
-		} else if (rule.strategy === 'select') {
+		if (rule.strategy === 'select') {
 			const node_cfg = uci.get_all(uciconfig, rule.nodes[0]) || {};
 			if (node_cfg.type === 'wireguard') {
 				push(config.endpoints, generate_endpoint(node_cfg));
