@@ -2839,6 +2839,11 @@ return view.extend({
 		/* Traffic statistics start */
 		s.tab('traffic', _('Traffic Statistics'));
 
+		o = s.taboption('traffic', form.Flag, 'traffic_stats_enabled',
+			_('Resident traffic collection'),
+			_('Collect per-exit and per-domain traffic since the service started, even while this page is closed. The resident process uses about 5-10 MB of memory; on 256M routers with tight memory keep it off, then statistics only accumulate while this page is open. Off by default. Takes effect after Save & Apply.'));
+		o.default = o.disabled;
+
 		o = s.taboption('traffic', form.DummyValue, '_traffic');
 		o.renderWidget = function() {
 			const splitLabels = {};
@@ -2910,7 +2915,7 @@ return view.extend({
 				sectionTitle(_('Top domains')),
 				hostBox,
 				E('p', { style: 'opacity:.65;font-size:.9em;margin-top:14px' },
-					_('Statistics accumulate while this page is open and reset when the service restarts. Very short connections may be missed.'))
+					_('Totals count since the service started and reset on restart. With resident collection on, exit and domain breakdowns also cover time while this page was closed; very short connections may be missed.'))
 			]);
 
 			const drawChart = () => {
@@ -2964,15 +2969,37 @@ return view.extend({
 					])
 				]);
 			};
+			const collectorLabel = (key) => {
+				if (key === 'main')
+					return _('Main strategy');
+				if (key === 'direct')
+					return _('Direct');
+				const sm = /^split:([A-Za-z0-9_]+)$/.exec(key);
+				if (sm)
+					return _('Rule split') + ' · ' + (splitLabels[sm[1]] || sm[1]);
+				const nm = /^node:([A-Za-z0-9_]+)$/.exec(key);
+				if (nm)
+					return proxy_nodes[nm[1]] || key;
+				return key.replace(/^other:/, '') || _('Other');
+			};
 			const renderLists = () => {
-				const total = state.up + state.down;
-				const exits = Object.entries(state.exits)
+				/* Resident collector aggregates cover since service
+				 * start; without it, fall back to page-open totals. */
+				const srcExits = state.collector ?
+					Object.fromEntries(Object.entries(state.collector.exits || {})
+						.map(([k, v]) => [collectorLabel(k), v])) :
+					state.exits;
+				const srcHosts = state.collector ?
+					(state.collector.hosts || {}) : state.hosts;
+				const total = Object.values(srcExits)
+					.reduce((a, b) => a + b, 0) || (state.up + state.down);
+				const exits = Object.entries(srcExits)
 					.sort((a, b) => b[1] - a[1]);
 				exitBox.replaceChildren(...(exits.length ?
 					exits.map(([label, bytes]) =>
 						barRow(label, bytes, total, '#00a0ff,#00c8a0')) :
 					[E('p', { style: 'opacity:.7' }, _('No data yet'))]));
-				const hosts = Object.entries(state.hosts)
+				const hosts = Object.entries(srcHosts)
 					.sort((a, b) => b[1] - a[1]).slice(0, 20);
 				hostBox.replaceChildren(...(hosts.length ?
 					hosts.map(([label, bytes]) =>
@@ -3030,11 +3057,14 @@ return view.extend({
 						(res.connections || []).forEach((c) => alive[c.id] = state.seen[c.id]);
 						state.seen = alive;
 					}
+					state.collector = res.collector || null;
 					statusLine.textContent = _('Running');
 					cDown.val.textContent = fmtRate(rateDown);
 					cUp.val.textContent = fmtRate(rateUp);
-					cDownTotal.val.textContent = fmtBytes(state.down);
-					cUpTotal.val.textContent = fmtBytes(state.up);
+					/* Kernel totals: since service start, including
+					 * time before this page was opened. */
+					cDownTotal.val.textContent = fmtBytes(res.download_total || 0);
+					cUpTotal.val.textContent = fmtBytes(res.upload_total || 0);
 					cConns.val.textContent = String((res.connections || []).length);
 					drawChart();
 					renderLists();
