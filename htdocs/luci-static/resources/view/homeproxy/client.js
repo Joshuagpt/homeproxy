@@ -2122,6 +2122,18 @@ return view.extend({
 			direct: _('Direct (Direct)'),
 			reject: _('Reject (Reject)')
 		};
+		/* A proxy-class rule whose exit was deleted is inert and
+		 * falls back to the main strategy; flag it in the row. */
+		const splitExitDeleted = (res) => {
+			const strategy = res.strategy || 'urltest';
+			if (strategy === 'direct' || strategy === 'reject')
+				return false;
+			if (strategy === 'select')
+				return !proxy_nodes[res.select_node];
+			const entries = Array.isArray(res.nodes) ? res.nodes :
+				(res.nodes ? [res.nodes] : []);
+			return !expandEntries(entries).length;
+		};
 		/* Row status: saved strategy plus the rule group's real
 		 * current node from the Clash API (shared poll), with the
 		 * reuse-delay cache value. Disabled rules and a stopped
@@ -2143,6 +2155,12 @@ return view.extend({
 			if (res.enabled !== '1' || runningServiceState === false) {
 				text.textContent = _('NOT RUNNING');
 				text.style.color = 'var(--text-color-medium, gray)';
+				el.title = text.textContent;
+				return;
+			}
+			if (splitExitDeleted(res)) {
+				text.textContent = _('Exit deleted');
+				text.style.color = 'var(--error-color, #d9534f)';
 				el.title = text.textContent;
 				return;
 			}
@@ -2274,6 +2292,8 @@ return view.extend({
 			const strategy = res.strategy || 'urltest';
 			if (strategy === 'direct' || strategy === 'reject')
 				return splitStrategyLabels[strategy];
+			if (splitExitDeleted(res))
+				return _('Exit deleted');
 			const nodeId = strategy === 'select' ? res.select_node :
 				splitCurrents['split-' + section_id + '-out'];
 			return '%s · %s'.format(splitStrategyLabels[strategy] || strategy,

@@ -1580,6 +1580,9 @@ msgstr "多路复用协议。"
 
 #: htdocs/luci-static/resources/view/homeproxy/client.js:57
 #: htdocs/luci-static/resources/view/homeproxy/server.js:60
+msgid "Exit deleted"
+msgstr "出口已删除"
+
 msgid "NOT RUNNING"
 msgstr "未运行"
 

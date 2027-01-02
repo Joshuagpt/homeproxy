@@ -607,6 +607,17 @@ if (routing_mode !== 'custom') {
 			return;
 		const strategy = (cfg.strategy in ['urltest', 'fallback', 'select', 'direct', 'reject'])
 			? cfg.strategy : 'urltest';
+		/* A proxy-class rule whose exit node/group was deleted is
+		 * inert: emit no DNS/route rule for it, so matched traffic
+		 * falls back to the main strategy instead of leaking direct. */
+		let nodes = [];
+		if (strategy in ['urltest', 'fallback'])
+			nodes = expand_main_nodes((type(cfg.nodes) === 'array') ? cfg.nodes :
+				(isEmpty(cfg.nodes) ? [] : [cfg.nodes]));
+		else if (strategy === 'select' && uci.get(uciconfig, cfg.select_node, 'type'))
+			nodes = [cfg.select_node];
+		if (!(strategy in ['direct', 'reject']) && !length(nodes))
+			return;
 		let match_desc = null;
 		if (cfg.match_type === 'preset' && cfg.preset in split_presets) {
 			/* Twitter/X is one preset backed by both rule sets;
@@ -656,12 +667,6 @@ if (routing_mode !== 'custom') {
 		}
 		if (!match_desc)
 			return;
-		let nodes = [];
-		if (strategy in ['urltest', 'fallback'])
-			nodes = expand_main_nodes((type(cfg.nodes) === 'array') ? cfg.nodes :
-				(isEmpty(cfg.nodes) ? [] : [cfg.nodes]));
-		else if (strategy === 'select' && uci.get(uciconfig, cfg.select_node, 'type'))
-			nodes = [cfg.select_node];
 		push(split_rules, {
 			name: cfg['.name'], strategy: strategy, match: match_desc, nodes: nodes,
 			tag: 'split-' + cfg['.name'] + '-out'
@@ -1630,19 +1635,14 @@ if (!isEmpty(main_node)) {
 	}
 
 	/* Split rule exits: one outbound group per rule so the Clash API
-	 * can report its current node (step 3). Empty exits degrade to
-	 * direct instead of emitting an empty group. */
+	 * can report its current node (step 3). Rules with a deleted
+	 * exit were already dropped above, so nodes is never empty. */
 	const split_interval = uci.get(uciconfig, ucimain, 'main_urltest_interval');
 	const split_tolerance = uci.get(uciconfig, ucimain, 'main_urltest_tolerance');
 	for (let rule in split_rules) {
 		if (rule.strategy in ['direct', 'reject'])
 			continue;
-		if (!length(rule.nodes)) {
-			push(config.outbounds, {
-				type: 'direct', tag: rule.tag,
-				routing_mark: strToInt(self_mark)
-			});
-		} else if (rule.strategy === 'select') {
+		if (rule.strategy === 'select') {
 			const node_cfg = uci.get_all(uciconfig, rule.nodes[0]) || {};
 			if (node_cfg.type === 'wireguard') {
 				push(config.endpoints, generate_endpoint(node_cfg));
