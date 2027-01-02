@@ -597,7 +597,7 @@ function expand_main_nodes(entries) {
  * resolved here so DNS, outbound and route generation share them. */
 const split_presets = ['google', 'openai', 'youtube', 'telegram', 'github',
 	'microsoft', 'apple', 'netflix', 'google-gemini', 'anthropic',
-	'twitter', 'x', 'xai'];
+	'twitter-x', 'twitter', 'x', 'xai'];
 const split_rules = [];
 const split_rulesets = [];
 if (routing_mode !== 'custom') {
@@ -609,16 +609,24 @@ if (routing_mode !== 'custom') {
 			? cfg.strategy : 'urltest';
 		let match_desc = null;
 		if (cfg.match_type === 'preset' && cfg.preset in split_presets) {
-			const tag = 'geosite-' + cfg.preset;
-			if (!seen_ruleset[tag]) {
-				seen_ruleset[tag] = true;
-				push(split_rulesets, {
-					type: 'remote', tag: tag, format: 'binary',
-					url: 'https://fastly.jsdelivr.net/gh/1715173329/sing-geosite@rule-set-unstable/geosite-' + cfg.preset + '.srs',
-					update_interval: '1d'
-				});
+			/* Twitter/X is one preset backed by both rule sets;
+			 * legacy twitter/x values map to the same combination. */
+			const preset_sets = (cfg.preset in ['twitter-x', 'twitter', 'x'])
+				? ['twitter', 'x'] : [cfg.preset];
+			const tags = [];
+			for (let preset_set in preset_sets) {
+				const tag = 'geosite-' + preset_set;
+				push(tags, tag);
+				if (!seen_ruleset[tag]) {
+					seen_ruleset[tag] = true;
+					push(split_rulesets, {
+						type: 'remote', tag: tag, format: 'binary',
+						url: 'https://fastly.jsdelivr.net/gh/1715173329/sing-geosite@rule-set-unstable/geosite-' + preset_set + '.srs',
+						update_interval: '1d'
+					});
+				}
 			}
-			match_desc = { rule_set: tag };
+			match_desc = { rule_set: (length(tags) === 1) ? tags[0] : tags };
 		} else if (cfg.match_type === 'remote_ruleset' &&
 			   type(cfg.ruleset_url) === 'string' &&
 			   match(cfg.ruleset_url, /^https?:\/\//)) {

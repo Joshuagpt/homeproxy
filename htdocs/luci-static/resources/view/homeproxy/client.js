@@ -2112,8 +2112,8 @@ return view.extend({
 			['google', 'Google'], ['openai', 'OpenAI'], ['youtube', 'YouTube'],
 			['telegram', 'Telegram'], ['github', 'GitHub'], ['microsoft', 'Microsoft'],
 			['apple', 'Apple'], ['netflix', 'Netflix'], ['google-gemini', 'Gemini'],
-			['anthropic', 'Claude'], ['twitter', 'Twitter'],
-			['x', 'X'], ['xai', 'Grok']
+			['anthropic', 'Claude'], ['twitter-x', 'Twitter/X'],
+			['xai', 'Grok']
 		];
 		const splitStrategyLabels = {
 			urltest: _('Automatic test (URLTest)'),
@@ -2298,6 +2298,11 @@ return view.extend({
 
 		so = ss.option(form.ListValue, 'preset', _('Preset category'));
 		splitPresets.forEach(([value, label]) => so.value(value, label));
+		/* Legacy twitter/x presets merged into twitter-x. */
+		so.cfgvalue = function(section_id) {
+			const value = form.ListValue.prototype.cfgvalue.call(this, section_id);
+			return (value === 'twitter' || value === 'x') ? 'twitter-x' : value;
+		};
 		so.depends('match_type', 'preset');
 		so.modalonly = true;
 		so.rmempty = false;
