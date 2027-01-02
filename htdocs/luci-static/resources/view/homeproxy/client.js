@@ -949,7 +949,7 @@ return view.extend({
 		o = s.taboption('routing', form.ListValue, 'routing_mode', _('Routing mode'));
 		o.value('gfwlist', _('GFWList'));
 		o.value('bypass_mainland_china', _('Bypass mainland China'));
-		o.value('proxy_mainland_china', _('Only proxy mainland China'));
+		o.value('proxy_mainland_china', _('Overseas return-to-China proxy'));
 		o.value('custom', _('Custom routing'));
 		o.value('global', _('Global'));
 		o.default = 'bypass_mainland_china';
@@ -998,7 +998,7 @@ return view.extend({
 		o.onchange = function(ev, section_id, value) {
 			const proxy = document.getElementById('cbid.homeproxy.' + section_id + '.ipv6_proxy');
 			if (proxy)
-				proxy.disabled = (value !== '1');
+				proxy.disabled = !(value === '1' || value === 1 || value === true);
 		};
 
 		o = s.taboption('routing', form.Flag, 'ipv6_proxy', _('IPv6 proxy'),
@@ -1008,7 +1008,11 @@ return view.extend({
 		o.depends({'routing_mode': 'custom', '!reverse': true});
 		o.renderWidget = function(section_id, option_index, cfgvalue) {
 			const widget = form.Flag.prototype.renderWidget.apply(this, arguments);
-			if (this.section.formvalue(section_id, 'ipv6_support') !== '1') {
+			/* formvalue() reads the DOM, but the ipv6_support widget is not
+			   attached yet while rendering, so read UCI directly instead.
+			   Missing value means the default (enabled). */
+			const support = uci.get('homeproxy', section_id, 'ipv6_support');
+			if (support != null && support !== '1') {
 				const input = widget.querySelector('input[type="checkbox"]');
 				if (input)
 					input.disabled = true;
