@@ -2306,11 +2306,12 @@ msgstr "更新成功。"
 #: htdocs/luci-static/resources/view/homeproxy/node.js:1233
 #: htdocs/luci-static/resources/view/homeproxy/node.js:1350
 msgid ""
-"Support Hysteria, Shadowsocks, Trojan, v2rayN (VMess), and XTLS (VLESS) "
-"online configuration delivery standard."
+"Supports AnyTLS, HTTP(S), Hysteria/Hysteria2, SOCKS, Shadowsocks, Trojan, "
+"TUIC, VLESS and VMess share-link subscriptions, including Reality and "
+"ws/grpc/httpupgrade/xhttp transports."
 msgstr ""
-"支持 Hysteria、Shadowsocks、Trojan、v2rayN（VMess）和 XTLS（VLESS）在线配置交"
-"付标准。"
+"支持 AnyTLS、HTTP(S)、Hysteria/Hysteria2、SOCKS、Shadowsocks、Trojan、TUIC、"
+"VLESS、VMess 分享链接订阅，含 Reality 及 ws/grpc/httpupgrade/xhttp 传输。"
 
 #: htdocs/luci-static/resources/view/homeproxy/client.js:180
 msgid ""
