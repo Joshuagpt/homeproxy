@@ -2117,8 +2117,8 @@ return view.extend({
 			urltest: _('Automatic test (URLTest)'),
 			fallback: _('Failover (Fallback)'),
 			select: _('Manual selection (Select)'),
-			direct: _('Direct'),
-			reject: _('Reject')
+			direct: _('Direct (Direct)'),
+			reject: _('Reject (Reject)')
 		};
 		/* Row status: saved strategy plus the rule group's real
 		 * current node from the Clash API (shared poll), with the
@@ -2175,6 +2175,12 @@ return view.extend({
 				paintSplitStatus(el, el.getAttribute('data-section')));
 		};
 		runningListRepainters['split-rows'] = paintAllSplitRows;
+
+		o = s.taboption('split', form.DummyValue, '_split_hint');
+		o.renderWidget = function() {
+			return E('div', { 'class': 'cbi-value-description' },
+				_('By default, or when a rule is disabled, proxied traffic uses the main node strategy. When a rule is enabled, matching traffic uses that rule\'s exit. Direct suits precise bypass for domestic/local services; Reject can block ad and tracking domains.'));
+		};
 
 		o = s.taboption('split', form.DummyValue, '_split_custom_hint');
 		o.depends('routing_mode', 'custom');
