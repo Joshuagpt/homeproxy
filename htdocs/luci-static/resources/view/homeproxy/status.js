@@ -84,7 +84,7 @@ function getConfigBackup(o) {
 				return;
 
 			return file.text().then((content) => {
-				ui.showModal(_('Import configuration'), [
+				ui.showModal(_('Import config'), [
 					E('p', _('Importing will replace the current HomeProxy configuration (nodes, node groups, routing rules and switches). The current configuration is backed up on the router first. Continue?')),
 					E('div', { 'class': 'right' }, [
 						E('button', {
@@ -140,12 +140,12 @@ function getConfigBackup(o) {
 					a.remove();
 				});
 			})
-		}, [ _('Export configuration') ]),
+		}, [ _('Export config') ]),
 		' ',
 		E('button', {
 			'class': 'btn cbi-button cbi-button-action',
 			'click': () => file_input.click()
-		}, [ _('Import configuration') ]),
+		}, [ _('Import config') ]),
 		file_input
 	]);
 }

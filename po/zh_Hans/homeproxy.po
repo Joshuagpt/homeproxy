@@ -3304,10 +3304,10 @@ msgstr "导出或导入 HomeProxy 配置（节点、节点分组、规则分流�
 msgid "Backup file"
 msgstr "备份文件"
 
-msgid "Export configuration"
+msgid "Export config"
 msgstr "导出配置"
 
-msgid "Import configuration"
+msgid "Import config"
 msgstr "导入配置"
 
 msgid "Importing will replace the current HomeProxy configuration (nodes, node groups, routing rules and switches). The current configuration is backed up on the router first. Continue?"
