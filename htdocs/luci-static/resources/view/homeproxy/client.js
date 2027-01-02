@@ -2242,8 +2242,8 @@ return view.extend({
 				'click': (ev) => {
 					ev.preventDefault();
 					const preset = presetEl.value;
-					/* Initial label only; afterwards label and
-					 * preset are edited independently. */
+					/* Preset mode locks the label to the preset
+					 * name; custom rules keep the typed label. */
 					const label = preset ?
 						splitPresets.find(([v]) => v === preset)[1] : _('New rule');
 					let sid;
@@ -2306,10 +2306,15 @@ return view.extend({
 		 * parse of that stale table input overwrites the modal
 		 * edit on Save & Apply. forcewrite makes the modal save
 		 * always land label/preset even if cfgvalue is stale.
-		 * Label and preset are independent: neither is derived
-		 * from or synced to the other, and labels need not be
-		 * unique (renaming a rule to another rule's label, e.g.
-		 * Gemini -> OpenAI, must save, not bounce back). */
+		 * In preset mode the label is locked to the preset
+		 * name (greyed, read-only) and follows preset changes,
+		 * so what is shown is what takes effect; switching the
+		 * match type to custom domains / remote rule set makes
+		 * it editable again. Labels need not be unique. */
+		const splitPresetLabel = (preset) => {
+			const found = splitPresets.find(([v]) => v === preset);
+			return found ? found[1] : null;
+		};
 		so = ss.option(form.Value, 'label', _('Label'));
 		so.load = L.bind(hp.loadDefaultLabel, this, data[0]);
 		so.rmempty = false;
@@ -2320,7 +2325,56 @@ return view.extend({
 			return true;
 		};
 		so.write = function(section_id, value) {
-			uci.set(data[0], section_id, 'label', value);
+			const matchType = this.section.formvalue(section_id, 'match_type');
+			const presetLabel = splitPresetLabel(
+				this.section.formvalue(section_id, 'preset'));
+			uci.set(data[0], section_id, 'label',
+				(matchType === 'preset' && presetLabel) ? presetLabel : value);
+		};
+		so.renderWidget = function(section_id, option_index, cfgvalue) {
+			const widget = form.Value.prototype.renderWidget.apply(this, arguments);
+			const input = widget.tagName === 'INPUT' ? widget :
+				widget.querySelector('input');
+			if (!input)
+				return widget;
+			const syncLabelLock = () => {
+				const matchEl = document.getElementById(
+					'cbid.' + data[0] + '.' + section_id + '.match_type');
+				const presetEl = document.getElementById(
+					'cbid.' + data[0] + '.' + section_id + '.preset');
+				const matchType = matchEl ? matchEl.value :
+					(uci.get(data[0], section_id, 'match_type') || 'preset');
+				const preset = presetEl ? presetEl.value :
+					uci.get(data[0], section_id, 'preset');
+				const presetLabel = splitPresetLabel(preset);
+				if (matchType === 'preset') {
+					if (presetLabel)
+						input.value = presetLabel;
+					input.readOnly = true;
+					input.style.opacity = '0.6';
+				}
+				else {
+					input.readOnly = false;
+					input.style.opacity = '';
+				}
+				return { matchEl, presetEl };
+			};
+			syncLabelLock();
+			/* Match type / preset widgets render after the label;
+			 * attach once they are in the DOM. */
+			let tries = 0;
+			const attach = () => {
+				const { matchEl, presetEl } = syncLabelLock();
+				if (matchEl && presetEl) {
+					matchEl.addEventListener('change', syncLabelLock);
+					presetEl.addEventListener('change', syncLabelLock);
+					return;
+				}
+				if (++tries < 40)
+					setTimeout(attach, 50);
+			};
+			attach();
+			return widget;
 		};
 
 		so = ss.option(form.DummyValue, '_split_status', _('Strategy · Exit'));
@@ -2364,7 +2418,7 @@ return view.extend({
 		/* Placeholder on top of the modal dropdown so a preset
 		 * is never picked by default; saving with it selected
 		 * is rejected below. Stored presets show as-is and can
-		 * be changed independently of the label. */
+		 * be changed; the label follows it. */
 		so.value('', _('- Please select -'));
 		splitPresets.forEach(([value, label]) => so.value(value, label));
 		so.default = '';
