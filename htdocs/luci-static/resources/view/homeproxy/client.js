@@ -949,7 +949,7 @@ return view.extend({
 		o = s.taboption('routing', form.ListValue, 'routing_mode', _('Routing mode'));
 		o.value('gfwlist', _('GFWList'));
 		o.value('bypass_mainland_china', _('Bypass mainland China'));
-		o.value('proxy_mainland_china', _('Overseas return-to-China proxy'));
+		o.value('proxy_mainland_china', _('Overseas return to China'));
 		o.value('custom', _('Custom routing'));
 		o.value('global', _('Global'));
 		o.default = 'bypass_mainland_china';
@@ -2111,7 +2111,9 @@ return view.extend({
 		const splitPresets = [
 			['google', 'Google'], ['openai', 'OpenAI'], ['youtube', 'YouTube'],
 			['telegram', 'Telegram'], ['github', 'GitHub'], ['microsoft', 'Microsoft'],
-			['apple', 'Apple'], ['netflix', 'Netflix'], ['google-gemini', 'Gemini']
+			['apple', 'Apple'], ['netflix', 'Netflix'], ['google-gemini', 'Gemini'],
+			['anthropic', 'Anthropic/Claude'], ['twitter', 'Twitter'],
+			['x', 'X'], ['xai', 'Grok']
 		];
 		const splitStrategyLabels = {
 			urltest: _('Automatic test (URLTest)'),

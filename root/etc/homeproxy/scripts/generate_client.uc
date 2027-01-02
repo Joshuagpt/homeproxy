@@ -596,7 +596,8 @@ function expand_main_nodes(entries) {
  * Enabled rules in UCI order; first match wins. Match descriptors are
  * resolved here so DNS, outbound and route generation share them. */
 const split_presets = ['google', 'openai', 'youtube', 'telegram', 'github',
-	'microsoft', 'apple', 'netflix', 'google-gemini'];
+	'microsoft', 'apple', 'netflix', 'google-gemini', 'anthropic',
+	'twitter', 'x', 'xai'];
 const split_rules = [];
 const split_rulesets = [];
 if (routing_mode !== 'custom') {
