@@ -2112,7 +2112,7 @@ return view.extend({
 			['google', 'Google'], ['openai', 'OpenAI'], ['youtube', 'YouTube'],
 			['telegram', 'Telegram'], ['github', 'GitHub'], ['microsoft', 'Microsoft'],
 			['apple', 'Apple'], ['netflix', 'Netflix'], ['google-gemini', 'Gemini'],
-			['anthropic', 'Anthropic/Claude'], ['twitter', 'Twitter'],
+			['anthropic', 'Claude'], ['twitter', 'Twitter'],
 			['x', 'X'], ['xai', 'Grok']
 		];
 		const splitStrategyLabels = {
