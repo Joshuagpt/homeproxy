@@ -307,8 +307,8 @@ msgid "Bypass mainland China traffic via firewall rules by default."
 msgstr "默认使用防火墙规则绕过中国大陆流量。"
 
 #: htdocs/luci-static/resources/view/homeproxy/client.js
-msgid "By default, or when a rule is disabled, proxied traffic uses the main node strategy. When a rule is enabled, matching traffic uses that rule's exit. Direct suits precise bypass for domestic/local services; Reject can block ad and tracking domains."
-msgstr "默认或规则未启用时，代理流量走主节点·运行策略；启用规则后，匹配流量走该规则的分流出口。直连适合国内/本地服务精准直连，拒绝可拦截广告/追踪域名去广告。"
+msgid "By default, or when a rule is disabled, proxied traffic uses the main node strategy. When a rule is enabled, matching traffic uses that rule's exit. Direct suits precise bypass for domestic/local services; Reject can block ad and tracking domains. Rules are matched from top to bottom; earlier rules take priority, and dragging changes the order."
+msgstr "默认或规则未启用时，代理流量走主节点·运行策略；启用规则后，匹配流量走该规则的分流出口。直连适合国内/本地服务精准直连，拒绝可拦截广告/追踪域名去广告。规则按从上到下顺序匹配，靠前的优先，拖动可调整顺序。"
 
 #: htdocs/luci-static/resources/view/homeproxy/server.js:627
 msgid "CA provider"

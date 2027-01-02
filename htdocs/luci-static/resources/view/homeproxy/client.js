@@ -2181,7 +2181,7 @@ return view.extend({
 		o = s.taboption('split', form.DummyValue, '_split_hint');
 		o.renderWidget = function() {
 			return E('div', { 'class': 'cbi-value-description' },
-				_('By default, or when a rule is disabled, proxied traffic uses the main node strategy. When a rule is enabled, matching traffic uses that rule\'s exit. Direct suits precise bypass for domestic/local services; Reject can block ad and tracking domains.'));
+				_('By default, or when a rule is disabled, proxied traffic uses the main node strategy. When a rule is enabled, matching traffic uses that rule\'s exit. Direct suits precise bypass for domestic/local services; Reject can block ad and tracking domains. Rules are matched from top to bottom; earlier rules take priority, and dragging changes the order.'));
 		};
 
 		o = s.taboption('split', form.DummyValue, '_split_custom_hint');
