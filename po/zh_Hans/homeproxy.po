@@ -3321,3 +3321,48 @@ msgstr "导入失败：%s"
 
 msgid "Export failed: %s"
 msgstr "导出失败：%s"
+
+msgid "Traffic Statistics"
+msgstr "流量统计"
+
+msgid "Main strategy"
+msgstr "主节点·运行策略"
+
+msgid "Other"
+msgstr "其他"
+
+msgid "Download rate"
+msgstr "实时下载"
+
+msgid "Upload rate"
+msgstr "实时上传"
+
+msgid "Total download"
+msgstr "累计下载"
+
+msgid "Total upload"
+msgstr "累计上传"
+
+msgid "Connections"
+msgstr "连接数"
+
+msgid "Rate history"
+msgstr "速率曲线"
+
+msgid "Traffic by exit"
+msgstr "按出口统计"
+
+msgid "Top domains"
+msgstr "域名流量 Top"
+
+msgid "No data yet"
+msgstr "暂无数据"
+
+msgid "Service not running"
+msgstr "服务未运行"
+
+msgid "Running"
+msgstr "运行中"
+
+msgid "Statistics accumulate while this page is open and reset when the service restarts. Very short connections may be missed."
+msgstr "打开本页期间累加统计，服务重启后清零；极短连接可能漏计。"

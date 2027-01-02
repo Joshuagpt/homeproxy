@@ -302,6 +302,45 @@ const methods = {
 		}
 	},
 
+	/* Traffic statistics snapshot from the Clash API: totals plus
+	 * per-connection fields the frontend aggregates (id, host,
+	 * chains, upload, download). No daemon; the page polls this
+	 * only while open. Empty when the service is not running. */
+	traffic_stats: {
+		call: function(req) {
+			if (system('pidof sing-box >/dev/null 2>&1') !== 0)
+				return { running: false };
+			const fd = popen('/usr/bin/wget -qT3 -O- ' +
+				shellquote('http://127.0.0.1:19090/connections') + ' 2>/dev/null');
+			if (!fd)
+				return { running: false, error: 'API unavailable' };
+			let output = '';
+			for (let line = fd.read('line'); length(line); line = fd.read('line'))
+				output += line;
+			fd.close();
+			let data = null;
+			try { data = json(output); } catch (e) {}
+			if (type(data) !== 'object')
+				return { running: false, error: 'API unavailable' };
+			const conns = [];
+			for (let c in (data.connections || [])) {
+				push(conns, {
+					id: c.id || '',
+					host: c.metadata?.host || c.metadata?.destinationIP || '',
+					chains: c.chains || [],
+					upload: c.upload || 0,
+					download: c.download || 0
+				});
+			}
+			return {
+				running: true,
+				upload_total: data.uploadTotal || 0,
+				download_total: data.downloadTotal || 0,
+				connections: conns
+			};
+		}
+	},
+
 	node_delay: {
 		args: { nodes: 'nodes', mode: 'mode' },
 		call: function(req) {
