@@ -2351,34 +2351,21 @@ return view.extend({
 		so.rmempty = false;
 
 		so = ss.option(form.ListValue, 'preset', _('Preset category'));
+		so.value('', _('- Please select -'));
 		splitPresets.forEach(([value, label]) => so.value(value, label));
+		so.default = '';
 		/* Legacy twitter/x presets merged into twitter-x. */
 		so.cfgvalue = function(section_id) {
 			const value = form.ListValue.prototype.cfgvalue.call(this, section_id);
 			if (value === 'twitter' || value === 'x')
 				return 'twitter-x';
-			/* Legacy quick-add stored preset=google under a
-			 * preset-named label; infer from exact label. */
-			const label = uci.get(data[0], section_id, 'label');
-			const found = splitPresets.find(([, l]) => l === label);
-			if (found)
-				return found[0];
-			return value;
+			return value || '';
 		};
-		so.write = function(section_id, value) {
-			uci.set(data[0], section_id, 'preset', value);
-		};
-		/* cfgvalue inference alone creates no pending change, so
-		 * stage the inferred value into UCI when the modal renders;
-		 * saving then writes it for real. */
-		const presetRenderWidget = form.ListValue.prototype.renderWidget;
-		so.renderWidget = function(section_id) {
-			const widget = presetRenderWidget.apply(this, arguments);
-			const inferred = this.cfgvalue(section_id);
-			const stored = uci.get(data[0], section_id, 'preset');
-			if (inferred && inferred !== stored)
-				uci.set(data[0], section_id, 'preset', inferred);
-			return widget;
+		so.validate = function(section_id, value) {
+			const matchType = this.section.formvalue(section_id, 'match_type');
+			if ((matchType === 'preset' || !matchType) && !value)
+				return _('Please select a preset category.');
+			return true;
 		};
 		so.depends('match_type', 'preset');
 		so.modalonly = true;
