@@ -2306,7 +2306,12 @@ return view.extend({
 
 		so = ss.option(form.Value, 'label', _('Label'));
 		so.load = L.bind(hp.loadDefaultLabel, this, data[0]);
+		so.editable = true;
+		so.rmempty = false;
 		so.validate = L.bind(hp.validateUniqueValue, this, data[0], 'routing_split_rule', 'label');
+		so.write = function(section_id, value) {
+			uci.set(data[0], section_id, 'label', value);
+		};
 
 		so = ss.option(form.DummyValue, '_split_status', _('Strategy · Exit'));
 		/* GridSection only calls renderWidget for editable columns;
@@ -2352,13 +2357,28 @@ return view.extend({
 			const value = form.ListValue.prototype.cfgvalue.call(this, section_id);
 			if (value === 'twitter' || value === 'x')
 				return 'twitter-x';
-			if (!value) {
-				const label = uci.get(data[0], section_id, 'label');
-				const found = splitPresets.find(([, l]) => l === label);
-				if (found)
-					return found[0];
-			}
+			/* Legacy quick-add stored preset=google under a
+			 * preset-named label; infer from exact label. */
+			const label = uci.get(data[0], section_id, 'label');
+			const found = splitPresets.find(([, l]) => l === label);
+			if (found)
+				return found[0];
 			return value;
+		};
+		so.write = function(section_id, value) {
+			uci.set(data[0], section_id, 'preset', value);
+		};
+		/* cfgvalue inference alone creates no pending change, so
+		 * stage the inferred value into UCI when the modal renders;
+		 * saving then writes it for real. */
+		const presetRenderWidget = form.ListValue.prototype.renderWidget;
+		so.renderWidget = function(section_id) {
+			const widget = presetRenderWidget.apply(this, arguments);
+			const inferred = this.cfgvalue(section_id);
+			const stored = uci.get(data[0], section_id, 'preset');
+			if (inferred && inferred !== stored)
+				uci.set(data[0], section_id, 'preset', inferred);
+			return widget;
 		};
 		so.depends('match_type', 'preset');
 		so.modalonly = true;
