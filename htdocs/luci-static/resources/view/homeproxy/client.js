@@ -2248,6 +2248,11 @@ return view.extend({
 						sid = 'split_' + hp.calcStringMD5(label + Date.now() + Math.random()).slice(0, 16);
 					} while (uci.get(data[0], sid));
 					try {
+						/* The preset ListValue renders with its first
+						 * option (Google) selected before the values
+						 * below land, and saving the modal would
+						 * overwrite the chosen preset; sync the
+						 * dropdown after handleAdd opens it. */
 						const result = section.handleAdd(ev, sid);
 						uci.set(data[0], sid, 'label', label);
 						uci.set(data[0], sid, 'enabled', '1');
@@ -2255,6 +2260,24 @@ return view.extend({
 						if (preset)
 							uci.set(data[0], sid, 'preset', preset);
 						uci.set(data[0], sid, 'strategy', 'urltest');
+						if (preset) {
+							let tries = 0;
+							const syncPreset = () => {
+								const sel = Array.from(
+									document.querySelectorAll('select')).find((el) =>
+										el.id.includes(sid) && el.id.includes('preset'));
+								if (sel) {
+									if (sel.value !== preset) {
+										sel.value = preset;
+										sel.dispatchEvent(new Event('change', { bubbles: true }));
+									}
+									return;
+								}
+								if (++tries < 40)
+									setTimeout(syncPreset, 50);
+							};
+							syncPreset();
+						}
 						Promise.resolve(result).catch((err) => {
 							ui.addNotification(null, E('p',
 								_('Failed to add rule: %s').format(err?.message || err)));
@@ -2321,7 +2344,15 @@ return view.extend({
 		/* Legacy twitter/x presets merged into twitter-x. */
 		so.cfgvalue = function(section_id) {
 			const value = form.ListValue.prototype.cfgvalue.call(this, section_id);
-			return (value === 'twitter' || value === 'x') ? 'twitter-x' : value;
+			if (value === 'twitter' || value === 'x')
+				return 'twitter-x';
+			if (!value) {
+				const label = uci.get(data[0], section_id, 'label');
+				const found = splitPresets.find(([, l]) => l === label);
+				if (found)
+					return found[0];
+			}
+			return value;
 		};
 		so.depends('match_type', 'preset');
 		so.modalonly = true;
