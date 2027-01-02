@@ -31,6 +31,8 @@ config homeproxy 'config'
 	option routing_port 'common'
 	option proxy_mode 'redirect_tproxy'
 	option ipv6_support '1'
+	option ipv6_proxy '0'
+	option webrtc_protection '1'
 	option github_token ''
 	option log_level 'warn'
 

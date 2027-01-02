@@ -995,6 +995,31 @@ return view.extend({
 		o = s.taboption('routing', form.Flag, 'ipv6_support', _('IPv6 support'));
 		o.default = o.enabled;
 		o.rmempty = false;
+		o.onchange = function(ev, section_id, value) {
+			const proxy = document.getElementById('cbid.homeproxy.' + section_id + '.ipv6_proxy');
+			if (proxy)
+				proxy.disabled = (value !== '1');
+		};
+
+		o = s.taboption('routing', form.Flag, 'ipv6_proxy', _('IPv6 proxy'),
+			_('Dual-stack proxying. Only enable when the node server has IPv6 egress. When off, domestic IPv6 goes direct and foreign domains only return IPv4. Requires IPv6 support; not applied in custom routing mode.'));
+		o.default = o.disabled;
+		o.rmempty = false;
+		o.depends({'routing_mode': 'custom', '!reverse': true});
+		o.renderWidget = function(section_id, option_index, cfgvalue) {
+			const widget = form.Flag.prototype.renderWidget.apply(this, arguments);
+			if (this.section.formvalue(section_id, 'ipv6_support') !== '1') {
+				const input = widget.querySelector('input[type="checkbox"]');
+				if (input)
+					input.disabled = true;
+			}
+			return widget;
+		};
+
+		o = s.taboption('routing', form.Flag, 'webrtc_protection', _('WebRTC leak protection'),
+			_('Reject STUN ports 3478/5349/19302 for proxied clients so WebRTC cannot leak the real IP. May affect FaceTime and similar calls.'));
+		o.default = o.enabled;
+		o.rmempty = false;
 
 		o = s.taboption('routing', form.Flag, 'enabled', _('Enable'),
 		_('Enable the client service. The selected main node is kept while disabled.'));

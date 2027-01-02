@@ -469,6 +469,10 @@ const dns_port = uci.get(uciconfig, uciinfra, 'dns_port') || '5333';
 const ntp_server = uci.get(uciconfig, uciinfra, 'ntp_server') || 'time.apple.com';
 
 const ipv6_support = uci.get(uciconfig, ucimain, 'ipv6_support') || '0';
+/* Dual-stack opt-in: only meaningful with ipv6_support on and a node
+ * server that has IPv6 egress. Default off keeps foreign domains on
+ * IPv4 while domestic IPv6 goes direct (see DNS rules below). */
+const ipv6_proxy = uci.get(uciconfig, ucimain, 'ipv6_proxy') || '0';
 
 let main_node, main_select_node, main_udp_node, dedicated_udp_node, default_outbound, default_outbound_dns,
     domain_strategy, dns_server, china_dns_server, dns_default_strategy, dns_default_server,
@@ -1153,7 +1157,14 @@ config.dns = {
 		}
 	],
 	rules: [],
-	strategy: dns_default_strategy,
+	/* With IPv6 support on, an ipv4_only strategy would strip AAAA
+	 * answers even for direct-class domains routed to china-dns
+	 * (verified against the pinned core), defeating both the
+	 * domestic-IPv6-direct and dual-stack paths. prefer_ipv4 keeps
+	 * internal resolution IPv4-first; LAN AAAA answers are governed
+	 * by the exit-class rules below. */
+	strategy: (routing_mode !== 'custom' && ipv6_support === '1' &&
+		dns_default_strategy === 'ipv4_only') ? 'prefer_ipv4' : dns_default_strategy,
 	disable_cache: strToBool(dns_disable_cache),
 	disable_expire: strToBool(dns_disable_cache_expire),
 	client_subnet: dns_client_subnet
@@ -1161,11 +1172,30 @@ config.dns = {
 
 /* dns.strategy only affects internal resolution; the DNS inbound
  * still answers AAAA to LAN clients, which then prefer IPv6
- * destinations that IPv4-only node egress cannot reach. */
-if (dns_default_strategy === 'ipv4_only')
-	push(config.dns.rules, { query_type: [28], action: 'reject' });
-else if (dns_default_strategy === 'ipv6_only')
-	push(config.dns.rules, { query_type: [1], action: 'reject' });
+ * destinations that IPv4-only node egress cannot reach.
+ *
+ * AAAA handling in preset modes with IPv6 support on:
+ * - ipv6_proxy on (dual-stack): AAAA is answered for every class;
+ *   domestic IPv6 still goes direct at the nft layer, foreign IPv6
+ *   enters the proxy.
+ * - ipv6_proxy off: AAAA/HTTPS answers follow the exit class (see
+ *   the structured rules in the main_node block below): direct-class
+ *   domains keep AAAA via china-dns/default-dns, proxy-class AAAA
+ *   and SVCB/HTTPS (ipv6hint) are rejected so LAN clients fall back
+ *   to IPv4 through the node. This overrides an explicit
+ *   prefer_ipv4 default_strategy for LAN answers; ipv6_only keeps
+ *   its meaning and only rejects A.
+ * Custom mode and IPv6-support-off keep the legacy behaviour:
+ * ipv4_only rejects all AAAA, ipv6_only rejects all A. */
+const aaaa_by_exit = routing_mode !== 'custom' && ipv6_support === '1' &&
+	ipv6_proxy !== '1' && dns_default_strategy !== 'ipv6_only';
+if (!aaaa_by_exit && !(routing_mode !== 'custom' && ipv6_support === '1' &&
+		ipv6_proxy === '1' && dns_default_strategy === 'ipv4_only')) {
+	if (dns_default_strategy === 'ipv4_only')
+		push(config.dns.rules, { query_type: [28], action: 'reject' });
+	else if (dns_default_strategy === 'ipv6_only')
+		push(config.dns.rules, { query_type: [1], action: 'reject' });
+}
 
 if (!isEmpty(main_node)) {
 	/* Main DNS */
@@ -1180,16 +1210,23 @@ if (!isEmpty(main_node)) {
 	});
 	config.dns.final = 'main-dns';
 
-	/* Split DNS follows the exit, ahead of preset DNS rules but after
-	 * the AAAA/A reject above; evaluate/match_response stays later. */
+	/* Split DNS follows the exit, ahead of preset DNS rules;
+	 * evaluate/match_response stays later. With aaaa_by_exit, a
+	 * proxy-class split rule rejects AAAA/HTTPS first (first match
+	 * wins, so split order still decides), a direct split rule
+	 * answers AAAA via the direct resolver. */
 	for (let rule in split_rules) {
 		if (rule.strategy === 'reject')
 			push(config.dns.rules, { ...rule.match, action: 'reject' });
 		else if (rule.strategy === 'direct')
 			push(config.dns.rules, { ...rule.match, action: 'route',
 				server: (routing_mode === 'bypass_mainland_china') ? 'china-dns' : 'default-dns' });
-		else
+		else {
+			if (aaaa_by_exit)
+				push(config.dns.rules, { ...rule.match,
+					query_type: [28, 64, 65], action: 'reject' });
 			push(config.dns.rules, { ...rule.match, action: 'route', server: 'main-dns' });
+		}
 	}
 
 	if (length(direct_domain_list))
@@ -1199,11 +1236,24 @@ if (!isEmpty(main_node)) {
 			server: (routing_mode === 'bypass_mainland_china') ? 'china-dns' : 'default-dns'
 		});
 
-	/* Filter out SVCB/HTTPS queries for "exquisite" Apple devices */
-	if (routing_mode === 'gfwlist' || length(proxy_domain_list))
+	/* Filter out SVCB/HTTPS queries for "exquisite" Apple devices.
+	 * With aaaa_by_exit the structured rejects below cover this;
+	 * with dual-stack the ipv6hint is fine (IPv6 enters the proxy). */
+	if (!aaaa_by_exit && ipv6_proxy !== '1' &&
+	    (routing_mode === 'gfwlist' || length(proxy_domain_list)))
 		push(config.dns.rules, {
 			rule_set: (routing_mode !== 'gfwlist') ? 'proxy-domain' : null,
 			query_type: [64, 65],
+			action: 'reject'
+		});
+
+	/* Proxy list is proxy-class: reject its AAAA/HTTPS before the
+	 * geosite-cn direct answer below can claim the domain. */
+	if (aaaa_by_exit && length(proxy_domain_list) &&
+	    routing_mode !== 'bypass_mainland_china')
+		push(config.dns.rules, {
+			rule_set: 'proxy-domain',
+			query_type: [28, 64, 65],
 			action: 'reject'
 		});
 
@@ -1218,18 +1268,58 @@ if (!isEmpty(main_node)) {
 			...parse_dnsserver(china_dns_server)
 		});
 
-		if (length(proxy_domain_list))
+		if (length(proxy_domain_list)) {
+			if (aaaa_by_exit)
+				push(config.dns.rules, {
+					rule_set: 'proxy-domain',
+					query_type: [28, 64, 65],
+					action: 'reject'
+				});
 			push(config.dns.rules, {
 				rule_set: 'proxy-domain',
 				action: 'route',
 				server: 'main-dns'
 			});
+		}
 
+		/* Direct-class: domestic domains keep AAAA (and HTTPS
+		 * records) via china-dns; nft sends domestic IPv6 direct. */
 		push(config.dns.rules, {
 			rule_set: 'geosite-cn',
 			action: 'route',
 			server: 'china-dns'
 		});
+		if (aaaa_by_exit) {
+			/* Domains geosite-cn misses: evaluate the AAAA answer
+			 * and keep it only when it lands in geoip-cn. */
+			push(config.dns.rules, {
+				query_type: [28],
+				action: 'evaluate',
+				server: 'main-dns'
+			});
+			push(config.dns.rules, {
+				type: 'logical',
+				mode: 'and',
+				rules: [
+					{
+						rule_set: 'geosite-noncn',
+						invert: true
+					},
+					{
+						match_response: true,
+						rule_set: 'geoip-cn'
+					}
+				],
+				action: 'route',
+				server: 'china-dns'
+			});
+			/* Everything else is proxy-class: no AAAA, no
+			 * ipv6hint; LAN clients use IPv4 through the node. */
+			push(config.dns.rules, {
+				query_type: [28, 64, 65],
+				action: 'reject'
+			});
+		}
 		/* sing-box 1.14: query_type rules cannot coexist with legacy
 		 * address-filter DNS rules; evaluate first, then match the
 		 * response against geoip-cn. */
@@ -1253,7 +1343,25 @@ if (!isEmpty(main_node)) {
 			action: 'route',
 			server: 'china-dns'
 		});
+	} else if (aaaa_by_exit && routing_mode === 'global') {
+		/* Global: everything not already direct-class above is
+		 * proxy-class. */
+		push(config.dns.rules, {
+			query_type: [28, 64, 65],
+			action: 'reject'
+		});
+	} else if (aaaa_by_exit && routing_mode === 'proxy_mainland_china') {
+		/* Only mainland is proxied here, so geosite-cn is the
+		 * proxy class; foreign AAAA stays direct. The geosite-cn
+		 * rule-set is added in the route rule_set section. */
+		push(config.dns.rules, {
+			rule_set: 'geosite-cn',
+			query_type: [28, 64, 65],
+			action: 'reject'
+		});
 	}
+	/* gfwlist: unmatched domains are direct, so only the
+	 * proxy-class rejects above apply; AAAA is answered. */
 } else if (!isEmpty(default_outbound)) {
 	/* DNS servers */
 	uci.foreach(uciconfig, ucidnsserver, (cfg) => {
@@ -1771,6 +1879,15 @@ if (!isEmpty(main_node)) {
 			http_client: http_client_for('main-out')
 		});
 	}
+
+	if (aaaa_by_exit && routing_mode === 'proxy_mainland_china')
+		push(config.route.rule_set, {
+			type: 'remote',
+			tag: 'geosite-cn',
+			format: 'binary',
+			url: 'https://fastly.jsdelivr.net/gh/1715173329/sing-geosite@rule-set-unstable/geosite-geolocation-cn.srs',
+			http_client: http_client_for('main-out')
+		});
 
 	for (let ruleset in split_rulesets)
 		push(config.route.rule_set, { ...ruleset, http_client: http_client_for('main-out') });
