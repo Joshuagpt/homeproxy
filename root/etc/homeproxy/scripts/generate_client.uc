@@ -598,6 +598,15 @@ function expand_main_nodes(entries) {
 const split_presets = ['google', 'openai', 'youtube', 'telegram', 'github',
 	'microsoft', 'apple', 'netflix', 'google-gemini', 'anthropic',
 	'twitter-x', 'twitter', 'x', 'xai'];
+/* Legacy quick-add stored preset=google under preset-named labels;
+ * migrate by exact label so old rules generate their named preset.
+ * Custom labels keep the stored preset. */
+const split_preset_labels = {
+	Google: 'google', OpenAI: 'openai', YouTube: 'youtube',
+	Telegram: 'telegram', GitHub: 'github', Microsoft: 'microsoft',
+	Apple: 'apple', Netflix: 'netflix', Gemini: 'google-gemini',
+	Claude: 'anthropic', 'Twitter/X': 'twitter-x', Grok: 'xai'
+};
 const split_rules = [];
 const split_rulesets = [];
 if (routing_mode !== 'custom') {
@@ -619,11 +628,12 @@ if (routing_mode !== 'custom') {
 		if (!(strategy in ['direct', 'reject']) && !length(nodes))
 			return;
 		let match_desc = null;
-		if (cfg.match_type === 'preset' && cfg.preset in split_presets) {
+		const effective_preset = split_preset_labels[cfg.label] || cfg.preset;
+		if (cfg.match_type === 'preset' && effective_preset in split_presets) {
 			/* Twitter/X is one preset backed by both rule sets;
 			 * legacy twitter/x values map to the same combination. */
-			const preset_sets = (cfg.preset in ['twitter-x', 'twitter', 'x'])
-				? ['twitter', 'x'] : [cfg.preset];
+			const preset_sets = (effective_preset in ['twitter-x', 'twitter', 'x'])
+				? ['twitter', 'x'] : [effective_preset];
 			const tags = [];
 			for (let preset_set in preset_sets) {
 				const tag = 'geosite-' + preset_set;
