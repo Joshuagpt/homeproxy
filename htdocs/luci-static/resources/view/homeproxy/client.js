@@ -57,6 +57,12 @@ const callOutboundDelay = rpc.declare({
 	expect: { '': {} }
 });
 
+const callTrafficStats = rpc.declare({
+	object: 'luci.homeproxy',
+	method: 'traffic_stats',
+	expect: { '': {} }
+});
+
 /* Keep node delay results across LuCI tab re-renders. */
 const outboundDelayState = {
 	lastTest: (() => { try { return +sessionStorage.getItem('homeproxy-delay-last') || 0; } catch (e) { return 0; } })(),
@@ -2828,6 +2834,219 @@ return view.extend({
 		}
 		/* Direct domain list end */
 		/* ACL settings end */
+
+
+		/* Traffic statistics start */
+		s.tab('traffic', _('Traffic Statistics'));
+
+		o = s.taboption('traffic', form.DummyValue, '_traffic');
+		o.renderWidget = function() {
+			const splitLabels = {};
+			uci.sections('homeproxy', 'routing_split_rule', (res) => {
+				splitLabels[res['.name']] = res.label || res['.name'];
+			});
+			const exitLabel = (chains) => {
+				for (const tag of (chains || [])) {
+					if (tag === 'main-out')
+						return _('Main strategy');
+					const m = /^split-([A-Za-z0-9_]+)-out$/.exec(tag);
+					if (m)
+						return _('Rule split') + ' · ' + (splitLabels[m[1]] || m[1]);
+					if (tag === 'direct-out' || tag === 'direct')
+						return _('Direct');
+				}
+				const last = (chains || [])[chains.length - 1] || '';
+				const nm = /^cfg-([A-Za-z0-9_]+)-out$/.exec(last);
+				return nm ? (proxy_nodes[nm[1]] || last) : (last || _('Other'));
+			};
+			const fmtBytes = (n) => {
+				const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+				let i = 0;
+				while (n >= 1024 && i < units.length - 1) { n /= 1024; i++; }
+				return n.toFixed(i ? 2 : 0) + ' ' + units[i];
+			};
+			const fmtRate = (n) => fmtBytes(n) + '/s';
+
+			/* Session accumulation by connection-id diffing; reset
+			 * when totals go backwards (service restart). */
+			const state = {
+				seen: {}, exits: {}, hosts: {},
+				up: 0, down: 0, prevUp: null, prevDown: null, prevT: 0,
+				history: []
+			};
+			const card = (title) => {
+				const val = E('div', { style: 'font-size:1.5em;font-weight:700;font-variant-numeric:tabular-nums' }, '-');
+				const el = E('div', {
+					style: 'flex:1 1 140px;padding:14px 16px;border-radius:12px;' +
+						'background:linear-gradient(135deg,rgba(0,160,255,.14),rgba(0,200,160,.10));' +
+						'border:1px solid rgba(128,128,128,.25)'
+				}, [
+					E('div', { style: 'opacity:.75;font-size:.9em' }, title),
+					val
+				]);
+				return { el: el, val: val };
+			};
+			const cDown = card(_('Download rate'));
+			const cUp = card(_('Upload rate'));
+			const cDownTotal = card(_('Total download'));
+			const cUpTotal = card(_('Total upload'));
+			const cConns = card(_('Connections'));
+			const statusLine = E('p', { style: 'opacity:.8' }, _('Collecting data...'));
+			const canvas = E('canvas', {
+				style: 'width:100%;height:140px;display:block;border-radius:12px;' +
+					'border:1px solid rgba(128,128,128,.25)'
+			});
+			const exitBox = E('div');
+			const hostBox = E('div');
+			const sectionTitle = (t) => E('h3', { style: 'margin:18px 0 8px' }, t);
+			const root = E('div', {}, [
+				statusLine,
+				E('div', { style: 'display:flex;flex-wrap:wrap;gap:10px' },
+					[cDown.el, cUp.el, cDownTotal.el, cUpTotal.el, cConns.el]),
+				sectionTitle(_('Rate history')),
+				canvas,
+				sectionTitle(_('Traffic by exit')),
+				exitBox,
+				sectionTitle(_('Top domains')),
+				hostBox,
+				E('p', { style: 'opacity:.65;font-size:.9em;margin-top:14px' },
+					_('Statistics accumulate while this page is open and reset when the service restarts. Very short connections may be missed.'))
+			]);
+
+			const drawChart = () => {
+				const dpr = window.devicePixelRatio || 1;
+				const w = canvas.clientWidth, h = canvas.clientHeight;
+				if (!w || !h)
+					return;
+				if (canvas.width !== w * dpr) {
+					canvas.width = w * dpr;
+					canvas.height = h * dpr;
+				}
+				const ctx = canvas.getContext('2d');
+				ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+				ctx.clearRect(0, 0, w, h);
+				const hist = state.history;
+				if (hist.length < 2)
+					return;
+				const max = Math.max(1024, ...hist.map((p) => Math.max(p[0], p[1])));
+				const line = (idx, color, fill) => {
+					ctx.beginPath();
+					hist.forEach((p, i) => {
+						const x = w * i / 59;
+						const y = h - 6 - (h - 16) * p[idx] / max;
+						i ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
+					});
+					ctx.strokeStyle = color;
+					ctx.lineWidth = 2;
+					ctx.stroke();
+					ctx.lineTo(w * (hist.length - 1) / 59, h);
+					ctx.lineTo(0, h);
+					ctx.closePath();
+					ctx.fillStyle = fill;
+					ctx.fill();
+				};
+				line(0, '#00a0ff', 'rgba(0,160,255,.16)');
+				line(1, '#00c8a0', 'rgba(0,200,160,.14)');
+			};
+			const barRow = (label, bytes, total, color) => {
+				const pct = total > 0 ? (100 * bytes / total) : 0;
+				return E('div', { style: 'margin:6px 0' }, [
+					E('div', { style: 'display:flex;justify-content:space-between;gap:10px' }, [
+						E('span', { style: 'overflow:hidden;text-overflow:ellipsis;white-space:nowrap' }, label),
+						E('span', { style: 'font-variant-numeric:tabular-nums;white-space:nowrap' },
+							fmtBytes(bytes) + ' · ' + pct.toFixed(1) + '%')
+					]),
+					E('div', { style: 'height:8px;border-radius:4px;background:rgba(128,128,128,.2);overflow:hidden' }, [
+						E('div', {
+							style: 'height:100%;border-radius:4px;width:' + pct.toFixed(1) +
+								'%;background:linear-gradient(90deg,' + color + ')'
+						})
+					])
+				]);
+			};
+			const renderLists = () => {
+				const total = state.up + state.down;
+				const exits = Object.entries(state.exits)
+					.sort((a, b) => b[1] - a[1]);
+				exitBox.replaceChildren(...(exits.length ?
+					exits.map(([label, bytes]) =>
+						barRow(label, bytes, total, '#00a0ff,#00c8a0')) :
+					[E('p', { style: 'opacity:.7' }, _('No data yet'))]));
+				const hosts = Object.entries(state.hosts)
+					.sort((a, b) => b[1] - a[1]).slice(0, 20);
+				hostBox.replaceChildren(...(hosts.length ?
+					hosts.map(([label, bytes]) =>
+						barRow(label, bytes, total, '#7c5cff,#00a0ff')) :
+					[E('p', { style: 'opacity:.7' }, _('No data yet'))]));
+			};
+			const tick = () => {
+				if (!root.isConnected)
+					return Promise.resolve();
+				return callTrafficStats().then((res) => {
+					if (!res || !res.running) {
+						statusLine.textContent = _('Service not running');
+						cDown.val.textContent = cUp.val.textContent = '-';
+						cConns.val.textContent = '0';
+						state.prevUp = state.prevDown = null;
+						return;
+					}
+					const now = Date.now();
+					if (state.prevUp != null &&
+					    (res.upload_total < state.prevUp ||
+					     res.download_total < state.prevDown)) {
+						state.seen = {}; state.exits = {}; state.hosts = {};
+						state.up = state.down = 0; state.history = [];
+					}
+					let rateUp = 0, rateDown = 0;
+					if (state.prevUp != null && now > state.prevT) {
+						const dt = (now - state.prevT) / 1000;
+						rateUp = Math.max(0, res.upload_total - state.prevUp) / dt;
+						rateDown = Math.max(0, res.download_total - state.prevDown) / dt;
+					}
+					state.prevUp = res.upload_total;
+					state.prevDown = res.download_total;
+					state.prevT = now;
+					state.history.push([rateDown, rateUp]);
+					if (state.history.length > 60)
+						state.history.shift();
+					(res.connections || []).forEach((c) => {
+						const prev = state.seen[c.id] || { upload: 0, download: 0 };
+						const du = Math.max(0, (c.upload || 0) - prev.upload);
+						const dd = Math.max(0, (c.download || 0) - prev.download);
+						state.seen[c.id] = { upload: c.upload || 0, download: c.download || 0 };
+						if (!du && !dd)
+							return;
+						state.up += du;
+						state.down += dd;
+						const label = exitLabel(c.chains);
+						state.exits[label] = (state.exits[label] || 0) + du + dd;
+						if (c.host)
+							state.hosts[c.host] = (state.hosts[c.host] || 0) + du + dd;
+					});
+					/* Bound memory: drop ids of closed connections
+					 * once the table grows large. */
+					if (Object.keys(state.seen).length > 2000) {
+						const alive = {};
+						(res.connections || []).forEach((c) => alive[c.id] = state.seen[c.id]);
+						state.seen = alive;
+					}
+					statusLine.textContent = _('Running');
+					cDown.val.textContent = fmtRate(rateDown);
+					cUp.val.textContent = fmtRate(rateUp);
+					cDownTotal.val.textContent = fmtBytes(state.down);
+					cUpTotal.val.textContent = fmtBytes(state.up);
+					cConns.val.textContent = String((res.connections || []).length);
+					drawChart();
+					renderLists();
+				}).catch(() => {
+					statusLine.textContent = _('Service not running');
+				});
+			};
+			poll.add(tick, 2);
+			tick();
+			return root;
+		};
+		/* Traffic statistics end */
 
 		return m.render();
 	}
