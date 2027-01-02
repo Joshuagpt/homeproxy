@@ -2227,12 +2227,13 @@ return view.extend({
 		 * the edit modal opens with the preset prefilled. */
 		ss.renderSectionAdd = function() {
 			const section = this;
-			/* Placeholder first so a preset is never picked by
-			 * default (previously Google); Custom rule stays an
-			 * explicit choice below it. */
+			/* New-rule box as before PR #45: Custom rule is the
+			 * default choice, presets below it. The explicit
+			 * preset choice is enforced in the edit modal, not
+			 * here. Labels need not be unique, so adding the
+			 * same preset twice is allowed. */
 			const presetEl = E('select', { 'class': 'cbi-input-select' },
-				[ E('option', { 'value': '__placeholder__' }, _('- Please select -')),
-				  E('option', { 'value': '' }, _('Custom rule')) ].concat(
+				[ E('option', { 'value': '' }, _('Custom rule')) ].concat(
 					splitPresets.map(([value, label]) =>
 						E('option', { 'value': value }, label))));
 			const addBtn = E('button', {
@@ -2240,34 +2241,20 @@ return view.extend({
 				'type': 'button',
 				'click': (ev) => {
 					ev.preventDefault();
-					if (presetEl.value === '__placeholder__') {
-						ui.addNotification(null, E('p',
-							_('Please select a preset category or Custom rule.')));
-						return;
-					}
 					const preset = presetEl.value;
+					/* Preset mode locks the label to the preset
+					 * name; custom rules keep the typed label. */
 					const label = preset ?
 						splitPresets.find(([v]) => v === preset)[1] : _('New rule');
-					let duplicate = false;
-					uci.sections(data[0], 'routing_split_rule', (res) => {
-						if ((res.label || res['.name']) === label)
-							duplicate = true;
-					});
-					if (duplicate) {
-						ui.addNotification(null, E('p',
-							_('A rule named "%s" already exists.').format(label)));
-						return;
-					}
 					let sid;
 					do {
 						sid = 'split_' + hp.calcStringMD5(label + Date.now() + Math.random()).slice(0, 16);
 					} while (uci.get(data[0], sid));
 					try {
-						/* The preset ListValue renders with its first
-						 * option (Google) selected before the values
-						 * below land, and saving the modal would
-						 * overwrite the chosen preset; sync the
-						 * dropdown after handleAdd opens it. */
+						/* The preset ListValue renders with its
+						 * placeholder selected before the values
+						 * below land; sync the dropdown to the
+						 * chosen preset after handleAdd opens it. */
 						const result = section.handleAdd(ev, sid);
 						uci.set(data[0], sid, 'label', label);
 						uci.set(data[0], sid, 'enabled', '1');
@@ -2318,12 +2305,77 @@ return view.extend({
 		 * the table beside the modal clone, and the main form
 		 * parse of that stale table input overwrites the modal
 		 * edit on Save & Apply. forcewrite makes the modal save
-		 * always land label/preset even if cfgvalue is stale. */
+		 * always land label/preset even if cfgvalue is stale.
+		 * In preset mode the label is locked to the preset
+		 * name (greyed, read-only) and follows preset changes,
+		 * so what is shown is what takes effect; switching the
+		 * match type to custom domains / remote rule set makes
+		 * it editable again. Labels need not be unique. */
+		const splitPresetLabel = (preset) => {
+			const found = splitPresets.find(([v]) => v === preset);
+			return found ? found[1] : null;
+		};
 		so = ss.option(form.Value, 'label', _('Label'));
 		so.load = L.bind(hp.loadDefaultLabel, this, data[0]);
 		so.rmempty = false;
 		so.forcewrite = true;
-		so.validate = L.bind(hp.validateUniqueValue, this, data[0], 'routing_split_rule', 'label');
+		so.validate = function(section_id, value) {
+			if (!value)
+				return _('Expecting: %s').format(_('non-empty value'));
+			return true;
+		};
+		so.write = function(section_id, value) {
+			const matchType = this.section.formvalue(section_id, 'match_type');
+			const presetLabel = splitPresetLabel(
+				this.section.formvalue(section_id, 'preset'));
+			uci.set(data[0], section_id, 'label',
+				(matchType === 'preset' && presetLabel) ? presetLabel : value);
+		};
+		so.renderWidget = function(section_id, option_index, cfgvalue) {
+			const widget = form.Value.prototype.renderWidget.apply(this, arguments);
+			const input = widget.tagName === 'INPUT' ? widget :
+				widget.querySelector('input');
+			if (!input)
+				return widget;
+			const syncLabelLock = () => {
+				const matchEl = document.getElementById(
+					'cbid.' + data[0] + '.' + section_id + '.match_type');
+				const presetEl = document.getElementById(
+					'cbid.' + data[0] + '.' + section_id + '.preset');
+				const matchType = matchEl ? matchEl.value :
+					(uci.get(data[0], section_id, 'match_type') || 'preset');
+				const preset = presetEl ? presetEl.value :
+					uci.get(data[0], section_id, 'preset');
+				const presetLabel = splitPresetLabel(preset);
+				if (matchType === 'preset') {
+					if (presetLabel)
+						input.value = presetLabel;
+					input.readOnly = true;
+					input.style.opacity = '0.6';
+				}
+				else {
+					input.readOnly = false;
+					input.style.opacity = '';
+				}
+				return { matchEl, presetEl };
+			};
+			syncLabelLock();
+			/* Match type / preset widgets render after the label;
+			 * attach once they are in the DOM. */
+			let tries = 0;
+			const attach = () => {
+				const { matchEl, presetEl } = syncLabelLock();
+				if (matchEl && presetEl) {
+					matchEl.addEventListener('change', syncLabelLock);
+					presetEl.addEventListener('change', syncLabelLock);
+					return;
+				}
+				if (++tries < 40)
+					setTimeout(attach, 50);
+			};
+			attach();
+			return widget;
+		};
 
 		so = ss.option(form.DummyValue, '_split_status', _('Strategy · Exit'));
 		/* GridSection only calls renderWidget for editable columns;
@@ -2363,13 +2415,20 @@ return view.extend({
 		so.rmempty = false;
 
 		so = ss.option(form.ListValue, 'preset', _('Preset category'));
+		/* No placeholder: the label is locked to the preset
+		 * name in preset mode, so the shown name always matches
+		 * the effective preset and cannot be picked by mistake. */
 		splitPresets.forEach(([value, label]) => so.value(value, label));
+		so.default = splitPresets[0][0];
 		/* Legacy twitter/x presets merged into twitter-x. */
 		so.cfgvalue = function(section_id) {
 			const value = form.ListValue.prototype.cfgvalue.call(this, section_id);
 			if (value === 'twitter' || value === 'x')
 				return 'twitter-x';
-			return value;
+			return value || splitPresets[0][0];
+		};
+		so.write = function(section_id, value) {
+			uci.set(data[0], section_id, 'preset', value);
 		};
 		so.depends('match_type', 'preset');
 		so.modalonly = true;
