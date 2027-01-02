@@ -229,6 +229,22 @@ start_service() {
 		procd_close_instance
 	fi
 
+	# Traffic collector: resident aggregation since service start,
+	# only with the client running and the switch on (default on;
+	# turn off on memory-tight routers). Aggregates live in tmpfs
+	# and are cleared here so every start counts from zero.
+	if [ "$outbound_node" != "nil" ]; then
+		local traffic_stats_enabled
+		config_get_bool traffic_stats_enabled "config" "traffic_stats_enabled" "1"
+		rm -f "$RUN_DIR/traffic.json" "$RUN_DIR/traffic.json.tmp"
+		if [ "$traffic_stats_enabled" = "1" ]; then
+			procd_open_instance "traffic-collector"
+			procd_set_param command /usr/bin/ucode -S "$HP_DIR/scripts/traffic_collector.uc"
+			procd_set_param respawn
+			procd_close_instance
+		fi
+	fi
+
 	# log-cleaner
 	procd_open_instance "log-cleaner"
 	procd_set_param command "$HP_DIR/scripts/clean_log.sh"
@@ -320,7 +336,8 @@ stop_service() {
 	/etc/init.d/dnsmasq restart >"/dev/null" 2>&1
 
 	rm -f "$RUN_DIR/sing-box-c.json" "$RUN_DIR/sing-box-c.log" \
-		"$RUN_DIR/sing-box-s.json" "$RUN_DIR/sing-box-s.log"
+		"$RUN_DIR/sing-box-s.json" "$RUN_DIR/sing-box-s.log" \
+		"$RUN_DIR/traffic.json" "$RUN_DIR/traffic.json.tmp"
 
 	log "Service stopped."
 }

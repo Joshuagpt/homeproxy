@@ -302,10 +302,11 @@ const methods = {
 		}
 	},
 
-	/* Traffic statistics snapshot from the Clash API: totals plus
-	 * per-connection fields the frontend aggregates (id, host,
-	 * chains, upload, download). No daemon; the page polls this
-	 * only while open. Empty when the service is not running. */
+	/* Traffic statistics snapshot from the Clash API: kernel
+	 * totals since service start, per-connection fields for the
+	 * page-open fallback aggregation, and the resident
+	 * collector's per-exit / per-domain aggregates when present
+	 * (traffic_stats_enabled). Empty when not running. */
 	traffic_stats: {
 		call: function(req) {
 			if (system('pidof sing-box >/dev/null 2>&1') !== 0)
@@ -332,11 +333,18 @@ const methods = {
 					download: c.download || 0
 				});
 			}
+			let collector = null;
+			try { collector = json(readfile(RUN_DIR + '/traffic.json') || ''); } catch (e) {}
+			if (type(collector) !== 'object' ||
+			    type(collector.exits) !== 'object' ||
+			    type(collector.hosts) !== 'object')
+				collector = null;
 			return {
 				running: true,
 				upload_total: data.uploadTotal || 0,
 				download_total: data.downloadTotal || 0,
-				connections: conns
+				connections: conns,
+				collector: collector
 			};
 		}
 	},

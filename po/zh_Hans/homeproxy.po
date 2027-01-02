@@ -3366,3 +3366,12 @@ msgstr "运行中"
 
 msgid "Statistics accumulate while this page is open and reset when the service restarts. Very short connections may be missed."
 msgstr "打开本页期间累加统计，服务重启后清零；极短连接可能漏计。"
+
+msgid "Resident traffic collection"
+msgstr "常驻流量采集"
+
+msgid "Collect per-exit and per-domain traffic since the service started, even while this page is closed. Uses a small resident process; turn it off on memory-tight routers, then statistics only accumulate while this page is open. Takes effect after Save & Apply."
+msgstr "统计服务开启以来按出口/域名的全部流量，关页面也累计。占用一个小型常驻进程；内存紧张的路由器可关闭，关闭后仅打开本页期间累计。保存并应用后生效。"
+
+msgid "Totals count since the service started and reset on restart. With resident collection on, exit and domain breakdowns also cover time while this page was closed; very short connections may be missed."
+msgstr "累计流量自服务开启起算，重启清零。常驻采集开启时，出口/域名统计包含关页面期间；极短连接可能漏计。"
