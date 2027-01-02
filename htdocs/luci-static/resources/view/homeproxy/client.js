@@ -2351,14 +2351,24 @@ return view.extend({
 					if (presetLabel)
 						input.value = presetLabel;
 					input.readOnly = true;
+					input.disabled = true;
 					input.style.opacity = '0.6';
 				}
 				else {
 					input.readOnly = false;
+					input.disabled = false;
 					input.style.opacity = '';
 				}
 				return { matchEl, presetEl };
 			};
+			/* Lock immediately in preset mode (the default for
+			 * new rules) so the label is never editable before
+			 * the match/preset widgets render. */
+			if ((uci.get(data[0], section_id, 'match_type') || 'preset') === 'preset') {
+				input.readOnly = true;
+				input.disabled = true;
+				input.style.opacity = '0.6';
+			}
 			syncLabelLock();
 			/* Match type / preset widgets render after the label;
 			 * attach once they are in the DOM. */
