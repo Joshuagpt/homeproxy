@@ -2304,14 +2304,17 @@ return view.extend({
 		so.rmempty = false;
 		so.editable = true;
 
+		/* Label stays readonly text in the grid (pre-PR #46
+		 * layout); editable=true would render a second input in
+		 * the table beside the modal clone, and the main form
+		 * parse of that stale table input overwrites the modal
+		 * edit on Save & Apply. forcewrite makes the modal save
+		 * always land label/preset even if cfgvalue is stale. */
 		so = ss.option(form.Value, 'label', _('Label'));
 		so.load = L.bind(hp.loadDefaultLabel, this, data[0]);
-		so.editable = true;
 		so.rmempty = false;
+		so.forcewrite = true;
 		so.validate = L.bind(hp.validateUniqueValue, this, data[0], 'routing_split_rule', 'label');
-		so.write = function(section_id, value) {
-			uci.set(data[0], section_id, 'label', value);
-		};
 
 		so = ss.option(form.DummyValue, '_split_status', _('Strategy · Exit'));
 		/* GridSection only calls renderWidget for editable columns;
@@ -2370,6 +2373,7 @@ return view.extend({
 		so.depends('match_type', 'preset');
 		so.modalonly = true;
 		so.rmempty = false;
+		so.forcewrite = true;
 
 		so = ss.option(form.DynamicList, 'domain_suffix', _('Domain suffix'),
 			_('One domain suffix per entry, e.g. example.com.'));
