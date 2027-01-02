@@ -3294,3 +3294,30 @@ msgstr "WebRTC 防泄漏"
 
 msgid "Reject STUN ports 3478/5349/19302 for proxied clients so WebRTC cannot leak the real IP. May affect FaceTime and similar calls."
 msgstr "对被代理设备拒绝 STUN 端口 3478/5349/19302，防止 WebRTC 泄漏真实 IP。可能影响 FaceTime 等通话。"
+
+msgid "Configuration backup"
+msgstr "配置备份"
+
+msgid "Export or import the HomeProxy configuration (nodes, node groups, routing rules and switches). The backup contains node credentials, keep it safe. Uninstalling and reinstalling keeps the configuration by default; the backup is for reflashing, moving to another router, or recovering from accidental deletion."
+msgstr "导出或导入 HomeProxy 配置（节点、节点分组、规则分流与开关）。备份含节点凭据，请妥善保管。卸载重装默认保留配置；备份用于刷机、换路由器或误删恢复。"
+
+msgid "Backup file"
+msgstr "备份文件"
+
+msgid "Export configuration"
+msgstr "导出配置"
+
+msgid "Import configuration"
+msgstr "导入配置"
+
+msgid "Importing will replace the current HomeProxy configuration (nodes, node groups, routing rules and switches). The current configuration is backed up on the router first. Continue?"
+msgstr "导入将替换当前 HomeProxy 配置（节点、节点分组、规则分流与开关），当前配置会先在路由器上备份。继续？"
+
+msgid "Configuration imported. Previous configuration backed up to %s. Reloading, then save & apply or restart the service to take effect."
+msgstr "配置已导入，原配置已备份到 %s。页面即将刷新，之后保存并应用或重启服务生效。"
+
+msgid "Import failed: %s"
+msgstr "导入失败：%s"
+
+msgid "Export failed: %s"
+msgstr "导出失败：%s"

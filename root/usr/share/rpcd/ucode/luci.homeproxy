@@ -518,6 +518,80 @@ const methods = {
 		}
 	},
 
+	config_export: {
+		call: function(req) {
+			const content = readfile('/etc/config/homeproxy');
+			if (!content)
+				return { result: false, error: 'config not found' };
+			return { result: true, content: content };
+		}
+	},
+
+	config_import: {
+		args: { content: 'content' },
+		call: function(req) {
+			let content = req.args?.content;
+			if (!content || type(content) !== 'string' || length(content) < 10 || length(content) > 1048576)
+				return { result: false, error: 'invalid config size' };
+			if (is_binary(content))
+				return { result: false, error: 'illegal file type: binary' };
+
+			content = replace(content, /\r\n?/g, '\n');
+			if (!match(content, /\n$/))
+				content += '\n';
+
+			/* Validate UCI structure: only known homeproxy section
+			 * types, only config/option/list lines, and the main
+			 * config section must be present. */
+			const allowed = [ 'homeproxy', 'node', 'node_group',
+				'routing_split_rule', 'routing_node', 'routing_rule',
+				'dns_server', 'dns_rule', 'ruleset', 'server' ];
+			let sections = 0, has_main = false;
+			for (let line in split(content, '\n')) {
+				line = trim(line);
+				if (!line || substr(line, 0, 1) === '#')
+					continue;
+				let m = match(line, /^config[ \t]+([A-Za-z0-9_]+)([ \t]+'([^']*)')?[ \t]*$/);
+				if (m) {
+					if (index(allowed, m[1]) === -1)
+						return { result: false, error: 'unknown section type: ' + m[1] };
+					sections++;
+					if (m[1] === 'homeproxy' && m[3] === 'config')
+						has_main = true;
+					continue;
+				}
+				if (match(line, /^(option|list)[ \t]+[A-Za-z0-9_]+[ \t]+'.*'[ \t]*$/))
+					continue;
+				return { result: false, error: 'invalid config line' };
+			}
+			if (!sections || !has_main)
+				return { result: false, error: 'not a homeproxy config' };
+
+			/* Let the real UCI parser confirm syntax before touching
+			 * the live config. */
+			system('mkdir -p /tmp/homeproxy-import');
+			writefile('/tmp/homeproxy-import/homeproxy', content);
+			const parse_ok = (system('uci -c /tmp/homeproxy-import -q get homeproxy.config >/dev/null 2>&1') === 0);
+			system('rm -rf /tmp/homeproxy-import');
+			if (!parse_ok)
+				return { result: false, error: 'UCI parse failed' };
+
+			/* Back up the current config with a timestamp. */
+			let stamp = 'unknown';
+			const pipe = popen('date +%Y%m%d-%H%M%S');
+			if (pipe) {
+				stamp = trim(pipe.read('all') || 'unknown');
+				pipe.close();
+			}
+			const backup = `/root/homeproxy-backup-${stamp}`;
+			system(`cp /etc/config/homeproxy ${shellquote(backup)} && chmod 600 ${shellquote(backup)}`);
+
+			writefile('/etc/config/homeproxy', content);
+			system('chmod 644 /etc/config/homeproxy');
+			return { result: true, backup: backup };
+		}
+	},
+
 	resources_get_version: {
 		args: { type: 'type' },
 		call: function(req) {
