@@ -60,6 +60,96 @@ function getConnStat(o, site) {
 	]);
 }
 
+function getConfigBackup(o) {
+	const callExport = rpc.declare({
+		object: 'luci.homeproxy',
+		method: 'config_export',
+		expect: { '': {} }
+	});
+
+	const callImport = rpc.declare({
+		object: 'luci.homeproxy',
+		method: 'config_import',
+		params: [ 'content' ],
+		expect: { '': {} }
+	});
+
+	const file_input = E('input', {
+		'type': 'file',
+		'style': 'display:none',
+		'change': ui.createHandlerFn(this, (ev) => {
+			const file = ev.target.files[0];
+			ev.target.value = '';
+			if (!file)
+				return;
+
+			return file.text().then((content) => {
+				ui.showModal(_('Import configuration'), [
+					E('p', _('Importing will replace the current HomeProxy configuration (nodes, node groups, routing rules and switches). The current configuration is backed up on the router first. Continue?')),
+					E('div', { 'class': 'right' }, [
+						E('button', {
+							'class': 'btn',
+							'click': () => ui.hideModal()
+						}, [ _('Cancel') ]),
+						' ',
+						E('button', {
+							'class': 'btn cbi-button cbi-button-apply',
+							'click': ui.createHandlerFn(this, () => {
+								return L.resolveDefault(callImport(content), {}).then((res) => {
+									ui.hideModal();
+									if (res.result) {
+										ui.addNotification(null, E('p',
+											_('Configuration imported. Previous configuration backed up to %s. Reloading, then save & apply or restart the service to take effect.').format(res.backup || '')));
+										window.setTimeout(() => window.location.reload(), 1500);
+									} else {
+										ui.addNotification(null, E('p',
+											_('Import failed: %s').format(res.error || _('Unknown error'))));
+									}
+								});
+							})
+						}, [ _('Import') ])
+					])
+				]);
+			});
+		})
+	});
+
+	o.default = E('div', { 'style': 'cbi-value-field' }, [
+		E('button', {
+			'class': 'btn cbi-button cbi-button-action',
+			'click': ui.createHandlerFn(this, () => {
+				return L.resolveDefault(callExport(), {}).then((res) => {
+					if (!res.result || !res.content) {
+						ui.addNotification(null, E('p',
+							_('Export failed: %s').format(res.error || _('Unknown error'))));
+						return;
+					}
+
+					const d = new Date();
+					const pad = (n) => String(n).padStart(2, '0');
+					const name = 'homeproxy-backup-%d%s%s-%s%s%s.config'.format(
+						d.getFullYear(), pad(d.getMonth() + 1), pad(d.getDate()),
+						pad(d.getHours()), pad(d.getMinutes()), pad(d.getSeconds()));
+					const blob = new Blob([ res.content ], { type: 'text/plain' });
+					const a = E('a', {
+						'href': URL.createObjectURL(blob),
+						'download': name
+					});
+					document.body.appendChild(a);
+					a.click();
+					a.remove();
+				});
+			})
+		}, [ _('Export configuration') ]),
+		' ',
+		E('button', {
+			'class': 'btn cbi-button cbi-button-action',
+			'click': () => file_input.click()
+		}, [ _('Import configuration') ]),
+		file_input
+	]);
+}
+
 function getResVersion(o, type) {
 	const callResVersion = rpc.declare({
 		object: 'luci.homeproxy',
@@ -237,6 +327,13 @@ return view.extend({
 
 		o = s.option(form.DummyValue, '_check_google', _('Google'));
 		o.cfgvalue = L.bind(getConnStat, this, o, 'google');
+
+		s = m.section(form.NamedSection, 'config', 'homeproxy', _('Configuration backup'),
+			_('Export or import the HomeProxy configuration (nodes, node groups, routing rules and switches). The backup contains node credentials, keep it safe. Uninstalling and reinstalling keeps the configuration by default; the backup is for reflashing, moving to another router, or recovering from accidental deletion.'));
+		s.anonymous = true;
+
+		o = s.option(form.DummyValue, '_config_backup', _('Backup file'));
+		o.cfgvalue = L.bind(getConfigBackup, this, o);
 
 		s = m.section(form.NamedSection, 'config', 'homeproxy', _('Resources management'));
 		s.anonymous = true;
