@@ -2347,18 +2347,26 @@ return view.extend({
 				const preset = presetEl ? presetEl.value :
 					uci.get(data[0], section_id, 'preset');
 				const presetLabel = splitPresetLabel(preset);
-				if (matchType === 'preset') {
-					if (presetLabel)
-						input.value = presetLabel;
-					input.readOnly = true;
-					input.disabled = true;
-					input.style.opacity = '0.6';
-				}
-				else {
-					input.readOnly = false;
-					input.disabled = false;
-					input.style.opacity = '';
-				}
+				/* The modal may contain a cloned label input
+				 * distinct from this widget's input; lock both. */
+				const labelEl = document.getElementById(
+					'cbid.' + data[0] + '.' + section_id + '.label');
+				[ input, labelEl ].forEach((el) => {
+					if (!el)
+						return;
+					if (matchType === 'preset') {
+						if (presetLabel)
+							el.value = presetLabel;
+						el.readOnly = true;
+						el.disabled = true;
+						el.style.opacity = '0.6';
+					}
+					else {
+						el.readOnly = false;
+						el.disabled = false;
+						el.style.opacity = '';
+					}
+				});
 				return { matchEl, presetEl };
 			};
 			/* Lock immediately in preset mode (the default for
@@ -2370,18 +2378,23 @@ return view.extend({
 				input.style.opacity = '0.6';
 			}
 			syncLabelLock();
-			/* Match type / preset widgets render after the label;
-			 * attach once they are in the DOM. */
-			let tries = 0;
+			/* Match type / preset widgets render after the label,
+			 * and the GridSection modal clone can drop the
+			 * disabled state set above (new rules showed an
+			 * editable, non-greyed label). Re-apply the lock
+			 * periodically while the input exists so the modal
+			 * initial state is greyed in preset mode; switching
+			 * to custom domains / remote rule set unlocks it. */
+			let attached = false;
 			const attach = () => {
 				const { matchEl, presetEl } = syncLabelLock();
-				if (matchEl && presetEl) {
+				if (!attached && matchEl && presetEl) {
+					attached = true;
 					matchEl.addEventListener('change', syncLabelLock);
 					presetEl.addEventListener('change', syncLabelLock);
-					return;
 				}
-				if (++tries < 40)
-					setTimeout(attach, 50);
+				if (input.isConnected || !attached)
+					setTimeout(attach, 100);
 			};
 			attach();
 			return widget;
