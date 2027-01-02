@@ -2351,14 +2351,24 @@ return view.extend({
 					if (presetLabel)
 						input.value = presetLabel;
 					input.readOnly = true;
+					input.disabled = true;
 					input.style.opacity = '0.6';
 				}
 				else {
 					input.readOnly = false;
+					input.disabled = false;
 					input.style.opacity = '';
 				}
 				return { matchEl, presetEl };
 			};
+			/* Lock immediately in preset mode (the default for
+			 * new rules) so the label is never editable before
+			 * the match/preset widgets render. */
+			if ((uci.get(data[0], section_id, 'match_type') || 'preset') === 'preset') {
+				input.readOnly = true;
+				input.disabled = true;
+				input.style.opacity = '0.6';
+			}
 			syncLabelLock();
 			/* Match type / preset widgets render after the label;
 			 * attach once they are in the DOM. */
@@ -2420,12 +2430,31 @@ return view.extend({
 		 * the effective preset and cannot be picked by mistake. */
 		splitPresets.forEach(([value, label]) => so.value(value, label));
 		so.default = splitPresets[0][0];
-		/* Legacy twitter/x presets merged into twitter-x. */
+		/* Stored preset values are the generator values
+		 * (google-gemini/anthropic/xai/twitter-x); map legacy
+		 * display-name values so old rules echo correctly
+		 * instead of falling back to the first option. */
+		const splitPresetValue = (value) => ({
+			gemini: 'google-gemini', claude: 'anthropic',
+			grok: 'xai', twitter: 'twitter-x', x: 'twitter-x'
+		}[value] || value);
 		so.cfgvalue = function(section_id) {
-			const value = form.ListValue.prototype.cfgvalue.call(this, section_id);
-			if (value === 'twitter' || value === 'x')
-				return 'twitter-x';
-			return value || splitPresets[0][0];
+			const value = splitPresetValue(
+				form.ListValue.prototype.cfgvalue.call(this, section_id));
+			return splitPresetLabel(value) ? value : splitPresets[0][0];
+		};
+		/* GridSection modal cloning can render the select at
+		 * its default (Google) before cfgvalue is applied;
+		 * force the stored value after render. */
+		so.renderWidget = function(section_id, option_index, cfgvalue) {
+			const widget = form.ListValue.prototype.renderWidget.apply(this, arguments);
+			const sel = widget.tagName === 'SELECT' ? widget :
+				widget.querySelector('select');
+			const value = splitPresetValue(
+				uci.get(data[0], section_id, 'preset') || cfgvalue);
+			if (sel && splitPresetLabel(value))
+				sel.value = value;
+			return widget;
 		};
 		so.write = function(section_id, value) {
 			uci.set(data[0], section_id, 'preset', value);
